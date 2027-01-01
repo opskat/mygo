@@ -226,7 +226,7 @@ func (ed *editor) paintObjects(p *ui.Painter, pv *paraView, l *text.Layout, x, y
 				continue
 			}
 			at := rl.attachment
-			r := ui.Rect{X: x + g.X, Y: y + line.Baseline - rl.oh, W: rl.ow, H: rl.oh}
+			r := ui.Rect{X: x + g.X, Y: y + line.Baseline - rl.oh + rl.odesc, W: rl.ow, H: rl.oh}
 			switch {
 			case at.Draw != nil:
 				at.Draw(p, r)

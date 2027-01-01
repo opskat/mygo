@@ -104,14 +104,14 @@ type paintKey struct {
 // runLook is how a run of a paragraph paints, from its start up to end,
 // in display runes.
 type runLook struct {
-	end        int
-	color, bg  style.Color
-	under      bool
-	strike     bool
-	code       bool
-	radius     float32
-	attachment *Attachment
-	ow, oh     float32
+	end           int
+	color, bg     style.Color
+	under         bool
+	strike        bool
+	code          bool
+	radius        float32
+	attachment    *Attachment
+	ow, oh, odesc float32
 }
 
 // paraText is a paragraph laid out: one text layout, or a row's cells
@@ -547,6 +547,7 @@ func (lk *look) runLookOf(a Attributes, st ParagraphStyle) (runLook, text.Span) 
 	if at := a.Attachment; at != nil {
 		r.attachment = at
 		r.ow, r.oh = at.size()
+		r.odesc = at.Descent
 		r.under, r.strike = false, false
 	}
 	return r, sp
@@ -615,13 +616,14 @@ func (ed *editor) layout(pv *paraView, p int, para *richPara, width float32) {
 		}
 		r, sp := lk.runLookOf(a, st)
 		if r.attachment != nil && r.ow > w {
-			r.oh, r.ow = r.oh*w/r.ow, w
+			scale := w / r.ow
+			r.oh, r.ow, r.odesc = r.oh*scale, w, r.odesc*scale
 		}
 		b.WriteString(s)
 		end += rope.CountRunes(s)
 		r.end, sp.End = end, end
 		if r.attachment != nil {
-			sp.ObjectWidth, sp.ObjectHeight = r.ow, r.oh
+			sp.ObjectWidth, sp.ObjectHeight = r.ow, max(r.oh-r.odesc, 0)
 		}
 		pv.runs = append(pv.runs, r)
 		spans = append(spans, sp)
