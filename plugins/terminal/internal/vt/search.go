@@ -1,9 +1,18 @@
 package vt
 
 import (
+	"regexp"
 	"slices"
+	"unicode"
 	"unicode/utf8"
 )
+
+// SearchOptions configures how Search matches text.
+type SearchOptions struct {
+	CaseSensitive bool
+	WholeWord     bool
+	Regex         bool
+}
 
 // SearchStatus is how far a search went.
 type SearchStatus int32
@@ -22,8 +31,10 @@ const (
 // Matching is exact except for ASCII letters, whose case it ignores.
 type Search struct {
 	t        *Terminal
-	needle   []rune // ASCII-lowercased needle runes
+	needle   []rune // lowercased needle runes (or exact when opts.CaseSensitive)
 	rawText  string
+	opts     SearchOptions
+	re       *regexp.Regexp
 	status   SearchStatus
 	matches  []Selection // newest-first (index 0 = bottom-most / newest)
 	selected int         // -1 if none selected
@@ -52,10 +63,18 @@ func (s *Search) Free() {
 // SetText searches for text from scratch, or keeps the matches when it is
 // the text searched already; "" searches for nothing.
 func (s *Search) SetText(text string) {
-	if text == s.rawText {
+	s.SetQuery(text, SearchOptions{})
+}
+
+// SetQuery searches for text with opts from scratch, or keeps the matches
+// when both text and opts are unchanged; "" searches for nothing.
+func (s *Search) SetQuery(text string, opts SearchOptions) {
+	if text == s.rawText && opts == s.opts {
 		return
 	}
 	s.rawText = text
+	s.opts = opts
+	s.re = nil
 	s.matches = s.matches[:0]
 	s.pending = s.pending[:0]
 	s.selected = -1
@@ -64,12 +83,38 @@ func (s *Search) SetText(text string) {
 		s.status = SearchComplete
 		return
 	}
-	s.needle = s.needle[:0]
-	for _, r := range text {
-		s.needle = append(s.needle, asciiLower(r))
+	if opts.Regex {
+		pat := text
+		if !opts.CaseSensitive {
+			pat = "(?i)" + pat
+		}
+		if opts.WholeWord {
+			pat = `\b(?:` + pat + `)\b`
+		}
+		re, err := regexp.Compile(pat)
+		if err != nil {
+			s.needle = nil
+			s.status = SearchComplete
+			return
+		}
+		s.re = re
+		s.needle = []rune(text)
+	} else {
+		s.needle = s.needle[:0]
+		for _, r := range text {
+			if opts.CaseSensitive {
+				s.needle = append(s.needle, r)
+			} else {
+				s.needle = append(s.needle, asciiLower(r))
+			}
+		}
 	}
 	s.lastGen = 0
 	s.status = SearchFeedRequired
+}
+
+func isWordRune(r rune) bool {
+	return r == '_' || unicode.IsLetter(r) || unicode.IsDigit(r)
 }
 
 func asciiLower(r rune) rune {
@@ -147,7 +192,10 @@ func (s *Search) Tick() SearchStatus {
 				if c.tag() == cellTagGrapheme {
 					if gs := r.graphemes[uint16(x)]; len(gs) > 0 {
 						for _, ru := range gs {
-							lineRunes = append(lineRunes, asciiLower(ru))
+							if !s.opts.CaseSensitive && !s.opts.Regex {
+								ru = asciiLower(ru)
+							}
+							lineRunes = append(lineRunes, ru)
 							lineRefs = append(lineRefs, ref)
 						}
 						continue
@@ -160,32 +208,79 @@ func (s *Search) Tick() SearchStatus {
 				if cp == 0 {
 					cp = ' '
 				}
-				lineRunes = append(lineRunes, asciiLower(cp))
+				if !s.opts.CaseSensitive && !s.opts.Regex {
+					cp = asciiLower(cp)
+				}
+				lineRunes = append(lineRunes, cp)
 				lineRefs = append(lineRefs, ref)
 			}
-		}
-
-		// Trim trailing spaces so we don't scan empty tails unless needle ends in space.
-		nLen := len(s.needle)
-		if len(lineRunes) < nLen {
-			continue
 		}
 
 		// Find all non-overlapping matches in this line, then append rightmost-first
 		// so s.pending stays in newest-first order.
 		var lineMatches []Selection
-		for pos := 0; pos <= len(lineRunes)-nLen; {
-			if slices.Equal(lineRunes[pos:pos+nLen], s.needle) {
-				startRef := lineRefs[pos]
-				endRef := lineRefs[pos+nLen-1]
-				// Include SpacerTail if match ends on a wide character.
-				if int(endRef.x)+1 < sc.cols && endRef.row.cells[endRef.x].wide() == WideChar {
-					endRef.x++
+		if s.re != nil {
+			lineStr := string(lineRunes)
+			// Build byte-offset -> rune-index map only if needed.
+			locs := s.re.FindAllStringIndex(lineStr, -1)
+			if len(locs) > 0 {
+				runeIdx := 0
+				byteOff := 0
+				for _, loc := range locs {
+					if loc[0] == loc[1] {
+						continue
+					}
+					for byteOff < loc[0] {
+						_, sz := utf8.DecodeRuneInString(lineStr[byteOff:])
+						byteOff += sz
+						runeIdx++
+					}
+					startPos := runeIdx
+					endIdx := runeIdx
+					endOff := byteOff
+					for endOff < loc[1] {
+						_, sz := utf8.DecodeRuneInString(lineStr[endOff:])
+						endOff += sz
+						endIdx++
+					}
+					if startPos < endIdx && endIdx <= len(lineRefs) {
+						startRef := lineRefs[startPos]
+						endRef := lineRefs[endIdx-1]
+						if int(endRef.x)+1 < sc.cols && endRef.row.cells[endRef.x].wide() == WideChar {
+							endRef.x++
+						}
+						lineMatches = append(lineMatches, Selection{start: startRef, end: endRef})
+					}
 				}
-				lineMatches = append(lineMatches, Selection{start: startRef, end: endRef})
-				pos += nLen
-			} else {
-				pos++
+			}
+		} else {
+			nLen := len(s.needle)
+			if len(lineRunes) < nLen {
+				continue
+			}
+			for pos := 0; pos <= len(lineRunes)-nLen; {
+				if slices.Equal(lineRunes[pos:pos+nLen], s.needle) {
+					if s.opts.WholeWord {
+						if pos > 0 && isWordRune(lineRunes[pos-1]) {
+							pos++
+							continue
+						}
+						if pos+nLen < len(lineRunes) && isWordRune(lineRunes[pos+nLen]) {
+							pos++
+							continue
+						}
+					}
+					startRef := lineRefs[pos]
+					endRef := lineRefs[pos+nLen-1]
+					// Include SpacerTail if match ends on a wide character.
+					if int(endRef.x)+1 < sc.cols && endRef.row.cells[endRef.x].wide() == WideChar {
+						endRef.x++
+					}
+					lineMatches = append(lineMatches, Selection{start: startRef, end: endRef})
+					pos += nLen
+				} else {
+					pos++
+				}
 			}
 		}
 		for i := len(lineMatches) - 1; i >= 0; i-- {

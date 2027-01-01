@@ -88,6 +88,9 @@ func View(t *Terminal) ui.Element {
 	root.OnFocus(v.focus)
 	// A finger selects across, and scrolls up and down.
 	root.DragAxis(style.Horizontal).OnPointer(func(ev ui.PointerEvent) {
+		if on := t.opts.OnPointer; on != nil && on(ev) {
+			return
+		}
 		in := ptrEvent{kind: ev.Kind, x: ev.X, y: ev.Y, button: ev.Button, mods: ev.Mods}
 		if ev.Pointer == ui.PointerTouch {
 			in.word = ev.Kind == ui.PointerPress && ev.Clicks == 2
@@ -103,13 +106,15 @@ func View(t *Terminal) ui.Element {
 	root.OnScroll(v.scroll)
 	// A drawn menu can rebuild while it is open. Only the first build
 	// after a press can send the click or act on it.
-	var menuPress bool
-	root.OnMenuPress(func(ui.Point) { menuPress = true })
-	root.ContextMenu(func(m *ui.Menu) {
-		press := menuPress
-		menuPress = false
-		v.menu(m, press)
-	})
+	if !t.opts.NoContextMenu {
+		var menuPress bool
+		root.OnMenuPress(func(ui.Point) { menuPress = true })
+		root.ContextMenu(func(m *ui.Menu) {
+			press := menuPress
+			menuPress = false
+			v.menu(m, press)
+		})
+	}
 	root.OnFileDrop(func(files []string) {
 		if on := t.opts.OnDrop; on == nil || !on(files) {
 			t.dropFiles(files)
@@ -364,9 +369,14 @@ type view struct {
 	// What the rows and the overlay last painted of what is not in the
 	// rows' caches, to paint again what changed: the cursor, the search's
 	// matches, the hovered link, the images, and the overlay's state.
-	shownCursor       cursorLook
-	shownMatches      []matchSpan
-	shownHover        linkSpans
+	shownCursor  cursorLook
+	shownMatches []matchSpan
+	shownHover   linkSpans
+	// linkTint and urlSpans hold the always-on http(s) URL tint color and
+	// visible spans on the main screen (Options.LinkColor).
+	linkTint          style.Color
+	urlSpans          []LinkSpan
+	drawBoldBright    bool
 	reportedLink      hoveredLink
 	reportedSelection SelectionState
 	shownImages       []shownImage
@@ -837,9 +847,19 @@ func (v *view) update(now time.Time, all bool) {
 	}
 	v.scrollbar = t.term.Scrollbar()
 	contrast := t.opts.MinimumContrast
+	linkTint := t.opts.LinkColor
+	boldBright := t.opts.DrawBoldInBrightColors
 	tc, tr := t.term.Size()
 	oldMatches := append(v.shownMatches[:0], v.matches...)
 	v.matches, v.matchBuf = t.viewportMatches(v.matches, v.matchBuf, tc, tr)
+	oldURLSpans := append([]LinkSpan(nil), v.urlSpans...)
+	oldLinkTint := v.linkTint
+	v.linkTint = linkTint
+	if linkTint.A > 0 && !t.term.AltScreen() {
+		v.urlSpans = viewportHTTPURLSpans(t.term, tc, tr)
+	} else {
+		v.urlSpans = v.urlSpans[:0]
+	}
 	// While a synchronized update holds the frame, the row above stays too:
 	// reading it would take the changes the view's render state has yet to.
 	var above *vt.RenderState
@@ -860,12 +880,12 @@ func (v *view) update(now time.Time, all bool) {
 	// No row of the last refresh is taken when the colors or the number
 	// of rows changed: every row is made again.
 	prev := v.lines
-	if colors != v.colors || contrast != v.contrast || len(prev) != rows || all {
+	if colors != v.colors || contrast != v.contrast || boldBright != v.drawBoldBright || len(prev) != rows || all || oldLinkTint != v.linkTint || !slices.Equal(oldURLSpans, v.urlSpans) {
 		prev = nil
 	}
 	dirty := rs.Dirty()
 	every := prev == nil || dirty == vt.Full
-	v.colors, v.contrast, v.cursor = colors, contrast, rs.Cursor()
+	v.colors, v.contrast, v.drawBoldBright, v.cursor = colors, contrast, boldBright, rs.Cursor()
 	v.updateRows(rs, prev, every, cols, rows)
 	rs.Clean()
 	t.rmu.Unlock()
@@ -1603,6 +1623,13 @@ func (v *view) keyDown(ev ui.KeyEvent) bool {
 		return false // a modifier on its own, or a key of no name
 	}
 	t := v.t
+	if on := t.opts.OnKeyEvent; on != nil && on(ev) {
+		if v.focused {
+			k, _ := vtKey(ev.Key)
+			v.pending = &pendingKey{key: k, taken: true}
+		}
+		return true
+	}
 	if on := t.opts.OnKey; on != nil && on(ev.Mods, ev.Key) {
 		// Where OnKey moved the focus, the text and the release go there: a
 		// key kept here would drop the first text typed once it is back.

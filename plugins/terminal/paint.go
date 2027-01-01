@@ -108,9 +108,21 @@ func (v *view) layout(r ui.Rect, scale float32) {
 			adv = max(adv, g.Advance)
 		}
 		v.fitW = max(int(math.Ceil(float64(adv*scale-0.05))), 1)
-		v.cellW = max(int(math.Ceil(float64(adv*fk.cellWidth*scale-0.05))), 1)
-		v.cellH = max(int(math.Ceil(float64((m.Ascent+m.Descent+m.LineGap)*fk.lineHeight*scale-0.05))), 1)
-		v.baseline = int(math.Round(float64((float32(v.cellH)-(m.Ascent+m.Descent)*scale)/2 + m.Ascent*scale)))
+		if fk.xtermMetrics {
+			cssCharH := float32(math.Round(float64(m.Ascent + m.Descent + m.LineGap)))
+			charH := max(int(math.Ceil(float64(cssCharH*scale))), 1)
+			v.cellW = max(int(math.Floor(float64(adv*fk.cellWidth*scale))), 1)
+			v.cellH = max(int(math.Floor(float64(float32(charH)*fk.lineHeight))), 1)
+			charTop := 0
+			if fk.lineHeight != 1 {
+				charTop = int(math.Round(float64(v.cellH-charH) / 2))
+			}
+			v.baseline = charTop + charH - int(math.Round(float64(m.Descent*scale)))
+		} else {
+			v.cellW = max(int(math.Ceil(float64(adv*fk.cellWidth*scale-0.05))), 1)
+			v.cellH = max(int(math.Ceil(float64((m.Ascent+m.Descent+m.LineGap)*fk.lineHeight*scale-0.05))), 1)
+			v.baseline = int(math.Round(float64((float32(v.cellH)-(m.Ascent+m.Descent)*scale)/2 + m.Ascent*scale)))
+		}
 		v.shaped.clear()
 		v.lines = v.lines[:0]
 	}
@@ -286,7 +298,11 @@ func (v *view) resolve(s vt.Style) resolved {
 		return color(def), false
 	}
 	var r resolved
-	r.fg, _ = col(s.FG, v.colors.Foreground)
+	fg := s.FG
+	if v.drawBoldBright && s.Bold && fg.Kind == 1 && fg.Index < 8 {
+		fg.Index += 8
+	}
+	r.fg, _ = col(fg, v.colors.Foreground)
 	r.bg, r.hasBg = col(s.BG, v.colors.Background)
 	r.ul, r.hasUl = col(s.UnderlineColor, v.colors.Foreground)
 	if s.Inverse {
@@ -456,7 +472,7 @@ func (v *view) buildRow(line *rowCache, rs *vt.RenderState, cells []vt.Cell, col
 		if noMinContrast(cp) {
 			st.fg = st.shapeFg
 		}
-		if drawn(cp) {
+		if (v.font.xtermMetrics && xtermDrawn(cp)) || (!v.font.xtermMetrics && drawn(cp)) {
 			line.boxes = append(line.boxes, boxCell{x, cp, st.fg})
 			cp = ' '
 		}
@@ -565,7 +581,7 @@ func (v *view) shapeRun(line *rowCache, text []rune, cols []int16, widths []int8
 			}
 		}
 		off := (room - (x1 - x0)) / 2
-		if math.Abs(float64(off)) < 0.5/float64(v.scale) {
+		if v.font.xtermMetrics || math.Abs(float64(off)) < 0.5/float64(v.scale) {
 			off = 0
 		}
 		cellX := float32(col) * cw
@@ -651,10 +667,16 @@ func (v *view) drawRow(p *ui.Painter, y int, r ui.Rect) {
 	for _, m := range v.matches {
 		if m.y == y {
 			c := match
+			bc := v.theme.SearchBorder
 			if m.selected {
 				c = selMatch
+				bc = v.theme.SearchSelectedBorder
 			}
-			p.Fill(ui.Rect{X: ox + float32(m.x0)*cw, Y: ry, W: float32(m.x1-m.x0+1) * cw, H: ch}, c, 0)
+			mr := ui.Rect{X: ox + float32(m.x0)*cw, Y: ry, W: float32(m.x1-m.x0+1) * cw, H: ch}
+			p.Fill(mr, c, 0)
+			if bc.A > 0 {
+				p.Border(ui.Rect{X: mr.X - 1, Y: mr.Y - 1, W: mr.W + 2, H: mr.H + 2}, bc, 1, 0)
+			}
 			spans = append(spans, m)
 		}
 	}
@@ -666,8 +688,37 @@ func (v *view) drawRow(p *ui.Painter, y int, r ui.Rect) {
 		p.Fill(cur, curColor, 0)
 	}
 	text := func(over style.Color) { v.drawText(p, line, ox, ry, cw, ch, base, over) }
+	drawBase := func() {
+		if v.linkTint.A > 0 {
+			var urls []LinkSpan
+			for _, u := range v.urlSpans {
+				if u.Row == y {
+					urls = append(urls, u)
+				}
+			}
+			if len(urls) > 0 {
+				slices.SortFunc(urls, func(a, b LinkSpan) int { return a.Col0 - b.Col0 })
+				left := r.X
+				for _, u := range urls {
+					a, b := ox+float32(u.Col0)*cw, ox+float32(u.Col1)*cw
+					if a > left {
+						p.Clip(ui.Rect{X: left, Y: r.Y, W: a - left, H: r.H}, 0, func() { text(style.Color{}) })
+					}
+					if b > a {
+						p.Clip(ui.Rect{X: a, Y: r.Y, W: b - a, H: r.H}, 0, func() { text(v.linkTint) })
+					}
+					left = b
+				}
+				if left < r.X+r.W {
+					p.Clip(ui.Rect{X: left, Y: r.Y, W: r.X + r.W - left, H: r.H}, 0, func() { text(style.Color{}) })
+				}
+				return
+			}
+		}
+		text(style.Color{})
+	}
 	switch {
-	case len(spans) > 0:
+	case len(spans) > 0 && !v.theme.SearchKeepTextColor:
 		// The text of matches takes their text's color in their cells,
 		// the rest its own.
 		slices.SortFunc(spans, func(a, b matchSpan) int { return a.x0 - b.x0 })
@@ -683,8 +734,37 @@ func (v *view) drawRow(p *ui.Painter, y int, r ui.Rect) {
 			left = b
 		}
 		p.Clip(ui.Rect{X: left, Y: r.Y, W: r.X + r.W - left, H: r.H}, 0, func() { text(style.Color{}) })
+	case len(spans) > 0 && v.theme.SearchKeepTextColor:
+		// Non-selected matches keep each cell's own text color; the selected
+		// match takes the selection text color, as xterm.js does.
+		var selected []matchSpan
+		for _, m := range spans {
+			if m.selected {
+				selected = append(selected, m)
+			}
+		}
+		if len(selected) == 0 {
+			if line.sel && v.theme.SelectionText.A > 0 {
+				a, b := ox+float32(line.selA)*cw, ox+float32(line.selB+1)*cw
+				p.Clip(ui.Rect{X: r.X, Y: r.Y, W: a - r.X, H: r.H}, 0, drawBase)
+				p.Clip(ui.Rect{X: a, Y: r.Y, W: b - a, H: r.H}, 0, func() { text(v.theme.SelectionText) })
+				p.Clip(ui.Rect{X: b, Y: r.Y, W: r.X + r.W - b, H: r.H}, 0, drawBase)
+			} else {
+				drawBase()
+			}
+			break
+		}
+		slices.SortFunc(selected, func(a, b matchSpan) int { return a.x0 - b.x0 })
+		left := r.X
+		for _, m := range selected {
+			a, b := ox+float32(m.x0)*cw, ox+float32(m.x1+1)*cw
+			p.Clip(ui.Rect{X: left, Y: r.Y, W: a - left, H: r.H}, 0, drawBase)
+			p.Clip(ui.Rect{X: a, Y: r.Y, W: b - a, H: r.H}, 0, func() { text(selMatchText) })
+			left = b
+		}
+		p.Clip(ui.Rect{X: left, Y: r.Y, W: r.X + r.W - left, H: r.H}, 0, drawBase)
 	case !line.sel || v.theme.SelectionText.A == 0:
-		text(style.Color{})
+		drawBase()
 	default:
 		// The selected text takes the selection's color in its cells,
 		// as far as its glyphs reach.
@@ -703,10 +783,14 @@ func (v *view) drawRow(p *ui.Painter, y int, r ui.Rect) {
 		return
 	}
 	if !block {
-		if v.focused || v.cursor.Style != vt.CursorBlock {
+		if v.focused || (!v.t.opts.CursorInactiveOutline && v.cursor.Style != vt.CursorBlock) {
 			p.Fill(cur, curColor, 0)
 		} else {
-			p.Border(cur, curColor, 1/s, 0)
+			bw := 1 / s
+			if v.t.opts.CursorInactiveOutline {
+				bw = 1
+			}
+			p.Border(cur, curColor, bw, 0)
 		}
 		return
 	}
@@ -721,7 +805,7 @@ func (v *view) drawRow(p *ui.Painter, y int, r ui.Rect) {
 		}
 		for _, b := range line.boxes {
 			if b.x == v.cursor.X {
-				drawBox(p, b.r, ui.Rect{X: ox + float32(b.x)*cw, Y: ry, W: cw, H: ch}, curText)
+				v.paintBox(p, b.r, ui.Rect{X: ox + float32(b.x)*cw, Y: ry, W: cw, H: ch}, curText)
 			}
 		}
 	})
@@ -825,12 +909,20 @@ func (v *view) drawText(p *ui.Painter, line *rowCache, ox, ry, cw, ch, base floa
 		p.Glyphs(run.glyphs, ox, ry+base+run.dy, pick(run.c))
 	}
 	for _, b := range line.boxes {
-		drawBox(p, b.r, ui.Rect{X: ox + float32(b.x)*cw, Y: ry, W: cw, H: ch}, pick(b.c))
+		v.paintBox(p, b.r, ui.Rect{X: ox + float32(b.x)*cw, Y: ry, W: cw, H: ch}, pick(b.c))
 	}
 	for _, d := range line.decos {
 		d.c = pick(d.c)
 		v.drawDeco(p, d, ox, ry, cw, ch, base)
 	}
+}
+
+func (v *view) paintBox(p *ui.Painter, r rune, c ui.Rect, col style.Color) {
+	if v.font.xtermMetrics {
+		drawXtermBox(p, r, c, col, v.font.size)
+		return
+	}
+	drawBox(p, r, c, col)
 }
 
 // linkColor is the color of the hovered link's underline in the line's
@@ -869,7 +961,7 @@ func (v *view) cursorRect(ox, oy, cw, ch float32) (r ui.Rect, c, text style.Colo
 	r = ui.Rect{X: ox + float32(x)*cw, Y: oy + float32(cu.Y)*ch, W: w, H: ch}
 	px := 1 / v.scale
 	style := cu.Style
-	if !v.focused && style == vt.CursorBlock {
+	if !v.focused && (style == vt.CursorBlock || v.t.opts.CursorInactiveOutline) {
 		style = vt.CursorBlockHollow
 	}
 	switch style {

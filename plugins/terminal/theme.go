@@ -28,6 +28,12 @@ type Theme struct {
 	// Ghostty's colors when zero: a light amber and a light orange, under
 	// black text.
 	Search, SearchText, SearchSelected, SearchSelectedText style.Color
+	// SearchBorder and SearchSelectedBorder stroke a 1 DIP outline around
+	// search matches and the selected match when non-zero (alpha > 0).
+	SearchBorder, SearchSelectedBorder style.Color
+	// SearchKeepTextColor keeps each cell's own foreground color inside
+	// search matches instead of overriding it with SearchText.
+	SearchKeepTextColor bool
 	// Palette holds the 16 colors of programs: black, red, green, yellow,
 	// blue, magenta, cyan and white, then their bright kinds.
 	Palette [16]style.Color

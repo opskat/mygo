@@ -50,6 +50,20 @@ func (t *Terminal) Selection() Selection {
 	return out
 }
 
+// SelectAll selects the scrollback and the screen, without touching the
+// clipboard.
+func (t *Terminal) SelectAll() {
+	t.mu.Lock()
+	if t.term != nil {
+		if sel, ok := t.term.SelectAll(); ok {
+			t.term.SetSelection(&sel)
+			t.selectionPointer, t.selectionDrag = false, false
+		}
+	}
+	t.mu.Unlock()
+	t.redraw()
+}
+
 // ClearSelection lets go of the selection and stops a drag in progress. It
 // repaints the view without changing scroll position, terminal input or the
 // copy/paste clipboard.

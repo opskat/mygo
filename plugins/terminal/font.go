@@ -47,23 +47,30 @@ type Font struct {
 	// on macOS, as ui.Font.Antialiased does. It changes nothing on Linux
 	// and Windows.
 	Antialiased bool
+	// XtermMetrics uses xterm.js addon-webgl cell metrics, baseline,
+	// left-aligned glyph placement, and custom box/block/powerline glyph
+	// geometry: device cell width = floor(advance * scale), device cell
+	// height = ceil(round(ascent+descent+lineGap) * scale), and baseline
+	// at cellHeight - round(descent * scale). Zero value keeps Ghostty's.
+	XtermMetrics bool
 }
 
 // fontKey is a Font at a scale, with the defaults, comparable.
 type fontKey struct {
-	family     string
-	size       float32
-	weight     int
-	features   string
-	cellWidth  float32
-	lineHeight float32
-	thicken    bool
-	flat       bool
-	scale      float32
+	family       string
+	size         float32
+	weight       int
+	features     string
+	cellWidth    float32
+	lineHeight   float32
+	thicken      bool
+	flat         bool
+	xtermMetrics bool
+	scale        float32
 }
 
 func (f *Font) key(scale float32) fontKey {
-	k := fontKey{family: f.Family, size: f.Size, weight: f.Weight, features: featureList(f.Features), cellWidth: f.CellWidth, lineHeight: f.LineHeight, thicken: f.Thicken, flat: f.Antialiased, scale: scale}
+	k := fontKey{family: f.Family, size: f.Size, weight: f.Weight, features: featureList(f.Features), cellWidth: f.CellWidth, lineHeight: f.LineHeight, thicken: f.Thicken, flat: f.Antialiased, xtermMetrics: f.XtermMetrics, scale: scale}
 	if runtime.GOOS == "darwin" {
 		k.features = unkerned(k.features)
 	}

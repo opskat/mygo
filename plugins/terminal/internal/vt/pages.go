@@ -239,6 +239,7 @@ type rowRing struct {
 	nextID      uint64
 	scrollBytes int
 	maxBytes    int
+	maxLines    int // 0 = use maxBytes; >0 = keep at most maxLines scrollback rows; <0 = no scrollback
 	pool        []*gridRow
 	screenID    uint8
 }
@@ -357,11 +358,28 @@ func (rr *rowRing) indexOf(row *gridRow, id uint64) (int, bool) {
 }
 
 // pruneScrollback drops oldest scrollback rows while scrollback exceeds
-// maxBytes, keeping at least activeRows. Returns how many rows were dropped.
+// maxLines (when non-zero) or maxBytes, keeping at least activeRows.
+// Returns how many rows were dropped.
 func (rr *rowRing) pruneScrollback(activeRows int) int {
 	if rr.count <= activeRows {
 		rr.scrollBytes = 0
 		return 0
+	}
+	if rr.maxLines != 0 {
+		limit := max(rr.maxLines, 0)
+		excess := (rr.count - activeRows) - limit
+		if excess <= 0 {
+			return 0
+		}
+		for range excess {
+			r := rr.popFront()
+			rr.scrollBytes -= r.approxBytes()
+			if rr.scrollBytes < 0 {
+				rr.scrollBytes = 0
+			}
+			rr.recycle(r)
+		}
+		return excess
 	}
 	if rr.maxBytes <= 0 {
 		dropped := rr.count - activeRows

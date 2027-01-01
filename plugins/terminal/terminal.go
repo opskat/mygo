@@ -39,6 +39,7 @@ import (
 
 	"github.com/egoist/mygo/plugins/terminal/internal/pty"
 	"github.com/egoist/mygo/plugins/terminal/internal/vt"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 )
@@ -137,12 +138,25 @@ type Options struct {
 	// NoBlink keeps it from blinking unless a program asks it to.
 	Cursor  CursorStyle
 	NoBlink bool
+	// CursorInactiveOutline draws a 1 DIP outline cursor whenever the view
+	// is unfocused regardless of CursorStyle, matching xterm.js's default
+	// cursorInactiveStyle = "outline".
+	CursorInactiveOutline bool
+	// DrawBoldInBrightColors renders bold text with ANSI palette colors
+	// 0-7 using the bright palette colors 8-15, matching xterm.js's
+	// drawBoldTextInBrightColors option. It does not affect palette
+	// indexes >= 8 or RGB colors.
+	DrawBoldInBrightColors bool
 	// CursorPainter, when set, paints the cursor in place of the view's
 	// own, as an animated one does (SetCursorPainter changes it).
 	CursorPainter CursorPainter
 	// Scrollback is about how many bytes of output the terminal keeps above
 	// the screen: 10 MB when zero, none when negative.
 	Scrollback int
+	// ScrollbackLines limits the scrollback to at most this many lines when
+	// positive, disables scrollback when negative, and defers to Scrollback
+	// (bytes) when zero. SetScrollbackLines changes it.
+	ScrollbackLines int
 	// ScrollMultiplier scales how far the wheel and the touchpad scroll, as
 	// Ghostty's mouse-scroll-multiplier. SetScrollMultiplier changes it.
 	ScrollMultiplier ScrollMultiplier
@@ -173,6 +187,9 @@ type Options struct {
 	// takes the mouse gets the click instead, unless Shift is held.
 	// SetRightClick changes it.
 	RightClick RightClickAction
+	// NoContextMenu disables the view's built-in context menu so the host
+	// app can attach its own menu and secondary-click policy.
+	NoContextMenu bool
 	// ContextMenu lets the app add items after the terminal's own.
 	// It runs on the main thread when the terminal builds its context
 	// menu, after Clear. The app can add a separator with m.Separator().
@@ -300,6 +317,9 @@ type Options struct {
 	// the selection's text; call Terminal.Selection to read it on demand.
 	OnSelectionChange func(SelectionState)
 
+	// LinkColor, when non-zero (alpha > 0), tints visible http(s) URLs on
+	// the main screen with this foreground color. SetLinkColor changes it.
+	LinkColor style.Color
 	// DisableLinkClick turns off Command+click (Control+click elsewhere)
 	// and link previews. A program tracking the mouse gets the click as
 	// it would over ordinary text. SetLinkClickEnabled changes this.
@@ -339,6 +359,13 @@ type Options struct {
 	// uploads the files for a remote program, then pastes their paths
 	// there with Paste.
 	OnDrop func(paths []string) bool
+	// OnKeyEvent sees a key press with the full ui.KeyEvent (including
+	// physical Code) before OnKey, Keybinds and terminal encoding, on the
+	// main thread, and reports whether it took the key.
+	OnKeyEvent func(ev ui.KeyEvent) bool
+	// OnPointer sees pointer events on the view before the terminal handles
+	// them, on the main thread, and reports whether it took the event.
+	OnPointer func(ev ui.PointerEvent) bool
 	// OnKey sees a key press before Keybinds and before the terminal
 	// encodes it, on the main thread, and reports whether it took the key;
 	// a key taken sends nothing, neither the text it types nor its
@@ -904,6 +931,8 @@ func (t *Terminal) newVT(cols, rows int, quiet *quietVT) (*vt.Terminal, error) {
 	// emoji with modifiers and joined emoji take two.
 	term.SetModeDefault(vt.ModeGraphemes, true)
 	switch {
+	case opts.ScrollbackLines != 0:
+		term.SetScrollbackLines(opts.ScrollbackLines)
 	case opts.Scrollback < 0:
 		term.SetScrollback(0)
 	case opts.Scrollback > 0:
@@ -1429,6 +1458,62 @@ func (t *Terminal) SetCopyVisibleOnly(visible bool) {
 	t.mu.Lock()
 	t.opts.CopyVisibleOnly = visible
 	t.mu.Unlock()
+}
+
+// SetNoClipboardWrite sets whether programs are prevented from writing to
+// the clipboard (OSC 52, OSC 5522), as Options.NoClipboardWrite.
+func (t *Terminal) SetNoClipboardWrite(deny bool) {
+	t.mu.Lock()
+	t.opts.NoClipboardWrite = deny
+	t.mu.Unlock()
+}
+
+// SetScrollback changes the scrollback limit in bytes (Options.Scrollback)
+// in a running terminal.
+func (t *Terminal) SetScrollback(bytes int) {
+	t.mu.Lock()
+	t.opts.Scrollback = bytes
+	if t.term != nil {
+		switch {
+		case bytes < 0:
+			t.term.SetScrollback(0)
+		case bytes > 0:
+			t.term.SetScrollback(bytes)
+		default:
+			t.term.SetScrollback(10 << 20)
+		}
+	}
+	t.mu.Unlock()
+	t.redraw()
+}
+
+// SetScrollbackLines changes the scrollback limit in lines
+// (Options.ScrollbackLines) in a running terminal.
+func (t *Terminal) SetScrollbackLines(lines int) {
+	t.mu.Lock()
+	t.opts.ScrollbackLines = lines
+	if t.term != nil {
+		t.term.SetScrollbackLines(lines)
+	}
+	t.mu.Unlock()
+	t.redraw()
+}
+
+// SetLinkColor sets the foreground tint for visible http(s) URLs on the
+// main screen (Options.LinkColor); a zero color disables tinting.
+func (t *Terminal) SetLinkColor(c style.Color) {
+	t.mu.Lock()
+	t.opts.LinkColor = c
+	t.mu.Unlock()
+	t.redraw()
+}
+
+// MouseTracking reports whether the running program has enabled mouse
+// reporting.
+func (t *Terminal) MouseTracking() bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.term != nil && t.term.MouseTracking()
 }
 
 // Resize sets the size of the screen in cells, for a terminal no view

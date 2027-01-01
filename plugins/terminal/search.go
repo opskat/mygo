@@ -21,12 +21,16 @@ type SearchStatus struct {
 	Searching bool
 }
 
+// SearchOptions configures how SearchWith matches text.
+type SearchOptions = vt.SearchOptions
+
 // search is the terminal's search, while one goes; t.mu guards it.
 type search struct {
 	s *vt.Search
 	// pick selects the newest match once one is found, as a search
 	// starts.
 	pick   bool
+	opts   SearchOptions
 	status SearchStatus
 }
 
@@ -42,6 +46,11 @@ const searchBudget = 4 * time.Millisecond
 // the selected match; "" ends the search, as EndSearch. A view drives the
 // search, which goes on in the frames that show the terminal.
 func (t *Terminal) Search(text string) {
+	t.SearchWith(text, SearchOptions{})
+}
+
+// SearchWith searches the screen and scrollback for text with opts.
+func (t *Terminal) SearchWith(text string, opts SearchOptions) {
 	if text == "" {
 		t.EndSearch()
 		return
@@ -60,8 +69,9 @@ func (t *Terminal) Search(text string) {
 		}
 		f.s = s
 	}
-	if f.status.Text != text {
-		f.s.SetText(text)
+	if f.status.Text != text || f.opts != opts {
+		f.s.SetQuery(text, opts)
+		f.opts = opts
 		f.status, f.pick = SearchStatus{Text: text, Searching: true}, true
 	}
 	t.mu.Unlock()

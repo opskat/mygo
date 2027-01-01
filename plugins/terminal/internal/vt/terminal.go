@@ -263,6 +263,22 @@ func (t *Terminal) SetScrollback(n int) {
 	}
 }
 
+// SetScrollbackLines limits the scrollback to at most n lines (n > 0),
+// disables scrollback (n < 0), or reverts to the byte-based limit (n == 0).
+func (t *Terminal) SetScrollbackLines(n int) {
+	t.main.rows.maxLines = n
+	dropped := t.main.rows.pruneScrollback(t.main.rowsN)
+	if dropped > 0 {
+		if !t.main.viewportFollow {
+			t.main.viewportOffset = max(0, t.main.viewportOffset-dropped)
+		} else {
+			t.main.viewportOffset = t.main.activeTop()
+		}
+		t.fullDirty = true
+		t.touch()
+	}
+}
+
 // SetTerminfoName sets the name of the terminfo entry the terminal reports
 // (XTGETTCAP TN).
 func (t *Terminal) SetTerminfoName(name string) { t.terminfoName = name }
@@ -498,13 +514,21 @@ func (t *Terminal) SetResizePullBack(v bool) { t.resizePullBack = v }
 // RowText returns the text of row y of the viewport, and the column of
 // each of its runes.
 func (t *Terminal) RowText(y int) (text []rune, cols []int) {
-	s := t.active
-	if y < 0 || y >= s.rowsN {
+	if y < 0 || y >= t.active.rowsN {
 		return nil, nil
 	}
+	text, cols, _, _ = t.LineText(y)
+	return text, cols
+}
+
+// LineText is RowText for any row the screen holds, the scrollback's too:
+// y counts from the first row of the viewport and may be negative. wrap
+// reports whether the row soft-wraps into the next, ok whether it exists.
+func (t *Terminal) LineText(y int) (text []rune, cols []int, wrap, ok bool) {
+	s := t.active
 	idx := s.viewportTop() + y
 	if idx < 0 || idx >= s.rows.len() {
-		return nil, nil
+		return nil, nil, false, false
 	}
 	r := s.rows.at(idx)
 	for x := range s.cols {
@@ -532,7 +556,7 @@ func (t *Terminal) RowText(y int) (text []rune, cols []int) {
 		text = append(text, cp)
 		cols = append(cols, x)
 	}
-	return text, cols
+	return text, cols, r.wrap, true
 }
 
 // Row returns how row y of the viewport belongs to a shell's prompt, and
