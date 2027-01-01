@@ -110,7 +110,7 @@ func (p *Painter) textShadows(l *text.Layout, x, y float32, look *glyphLook) {
 	gs := p.glyphSpace(l, x, y)
 	s := gs.scale
 	if len(l.Lines) > 0 {
-		gs.settle(p.e.text, (y+l.Lines[0].Baseline)*s+gs.dy)
+		gs.settle(p, (y+l.Lines[0].Baseline)*s+gs.dy)
 	}
 	start := int32(len(p.s.Glyphs))
 	for li := range l.Lines {
@@ -133,12 +133,12 @@ func (p *Painter) textShadows(l *text.Layout, x, y float32, look *glyphLook) {
 				continue
 			}
 			pen := gx*s + gs.dx
-			gi := sys.ShadowGlyph(g.Font, g.ID, s, pen, text.ShadeOf(fill.R, fill.G, fill.B), p.lcd(), gs.hint(), sh.blur/2*s)
+			gi := sys.ShadowGlyph(g.Font, g.ID, s, pen, p.textShade(fill), p.lcd(), gs.hint(), sh.blur/2*s)
 			if !gi.OK {
 				continue
 			}
 			c := p.e.theme.Resolve(sh.color).Alpha(p.opacity)
-			p.s.Glyphs = append(p.s.Glyphs, maskGlyph(gi, pen, sys.Baseline((y+g.Y+sh.y)*s+gs.dy), sceneColor(c)))
+			p.s.Glyphs = append(p.s.Glyphs, maskGlyph(gi, pen, p.textBaseline((y+g.Y+sh.y)*s+gs.dy), sceneColor(c)))
 		}
 	}
 	if end := int32(len(p.s.Glyphs)); end > start {
@@ -154,7 +154,7 @@ func (p *Painter) textStrokes(l *text.Layout, x, y float32, look *glyphLook) {
 	gs := p.glyphSpace(l, x, y)
 	s := gs.scale
 	if len(l.Lines) > 0 {
-		gs.settle(p.e.text, (y+l.Lines[0].Baseline)*s+gs.dy)
+		gs.settle(p, (y+l.Lines[0].Baseline)*s+gs.dy)
 	}
 	start := int32(len(p.s.Glyphs))
 	for li := range l.Lines {
@@ -162,7 +162,7 @@ func (p *Painter) textStrokes(l *text.Layout, x, y float32, look *glyphLook) {
 		if y+line.Y > p.clip.Y+p.clip.H || y+line.Y+line.Height < p.clip.Y {
 			continue
 		}
-		baseline := sys.Baseline((y+line.Baseline)*s + gs.dy)
+		baseline := p.textBaseline((y+line.Baseline)*s + gs.dy)
 		for _, g := range line.Glyphs {
 			if g.Object {
 				continue
@@ -173,13 +173,13 @@ func (p *Painter) textStrokes(l *text.Layout, x, y float32, look *glyphLook) {
 			}
 			fill = p.e.theme.Resolve(fill)
 			pen := (x+g.X)*s + gs.dx
-			gi := sys.StrokeGlyph(g.Font, g.ID, s, pen, text.ShadeOf(fill.R, fill.G, fill.B), p.lcd(), gs.hint(), st.width*s)
+			gi := sys.StrokeGlyph(g.Font, g.ID, s, pen, p.textShade(fill), p.lcd(), gs.hint(), st.width*s)
 			if !gi.OK {
 				continue
 			}
 			gb := baseline
 			if g.Y != line.Baseline {
-				gb = sys.Baseline((y+g.Y)*s + gs.dy)
+				gb = p.textBaseline((y+g.Y)*s + gs.dy)
 			}
 			c := p.e.theme.Resolve(st.color).Alpha(p.opacity)
 			p.s.Glyphs = append(p.s.Glyphs, maskGlyph(gi, pen, gb, sceneColor(c)))

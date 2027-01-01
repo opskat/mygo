@@ -2054,6 +2054,30 @@ type textPainter interface {
 // Text paints a text laid out with ShapeText at (x, y), in c.
 func (p *Painter) Text(l *TextLayout, x, y float32, c style.Color) { p.glyphs(l, x, y, c, nil) }
 
+// webText reports whether the current theme draws text as WebKit's
+// antialiased text on macOS.
+func (p *Painter) webText() bool {
+	return runtime.GOOS == "darwin" && p.e.theme.TextRendering == WebText
+}
+
+// textShade returns the rasterization shade for text of color c in the
+// current theme.
+func (p *Painter) textShade(c style.Color) text.Shade {
+	if p.webText() {
+		return text.Flat
+	}
+	return text.ShadeOf(c.R, c.G, c.B)
+}
+
+// textBaseline returns the snapped device-pixel baseline for y in the
+// current theme.
+func (p *Painter) textBaseline(y float32) float32 {
+	if p.webText() {
+		return text.NearestBaseline(y)
+	}
+	return p.e.text.Baseline(y)
+}
+
 // glyphs paints the glyphs of l at (x, y) in c, or in the color colorAt
 // gives the cluster of a glyph, when it gives one.
 func (p *Painter) glyphs(l *text.Layout, x, y float32, c style.Color, colorAt func(cluster int) (style.Color, bool)) {
@@ -2069,18 +2093,18 @@ func (p *Painter) glyphs(l *text.Layout, x, y float32, c style.Color, colorAt fu
 	// them.
 	gs := p.glyphSpace(l, x, y)
 	s := gs.scale
-	shade := text.ShadeOf(c.R, c.G, c.B)
+	shade := p.textShade(c)
 	start := int32(len(p.s.Glyphs))
 	gc := sceneColor(c.Alpha(p.opacity))
 	gw := p.wide(c.Alpha(p.opacity), style.Color{}, style.Color{})
 	base, baseShade, baseWide := gc, shade, gw
 	lcd := p.lcd()
 	if len(l.Lines) > 0 {
-		gs.settle(sys, (y+l.Lines[0].Baseline)*s+gs.dy)
+		gs.settle(p, (y+l.Lines[0].Baseline)*s+gs.dy)
 	}
 	if colorAt == nil {
 		var culls int
-		p.s.Glyphs, culls = sys.AppendGlyphs(p.s.Glyphs, l, x, y, s, gs.dx, gs.dy, p.clip.Y, p.clip.Y+p.clip.H, shade, lcd, gs.hint(), gc, gw)
+		p.s.Glyphs, culls = sys.AppendGlyphs(p.s.Glyphs, l, x, y, s, gs.dx, gs.dy, p.clip.Y, p.clip.Y+p.clip.H, shade, lcd, gs.hint(), p.webText(), gc, gw)
 		p.culls += culls
 		if end := int32(len(p.s.Glyphs)); end > start {
 			gs.op(p, start, end)
@@ -2093,7 +2117,7 @@ func (p *Painter) glyphs(l *text.Layout, x, y float32, c style.Color, colorAt fu
 			p.culls++
 			continue
 		}
-		baseline := sys.Baseline((y+line.Baseline)*s + gs.dy)
+		baseline := p.textBaseline((y+line.Baseline)*s + gs.dy)
 		for _, g := range line.Glyphs {
 			pen := (x+g.X)*s + gs.dx
 			if g.Object {
@@ -2103,7 +2127,7 @@ func (p *Painter) glyphs(l *text.Layout, x, y float32, c style.Color, colorAt fu
 				gc, shade, gw = base, baseShade, baseWide
 				if sc, ok := colorAt(g.Cluster); ok {
 					rc := p.e.theme.Resolve(sc)
-					gc, shade = sceneColor(rc.Alpha(p.opacity)), text.ShadeOf(rc.R, rc.G, rc.B)
+					gc, shade = sceneColor(rc.Alpha(p.opacity)), p.textShade(rc)
 					gw = p.wide(rc.Alpha(p.opacity), style.Color{}, style.Color{})
 				}
 				if gc.A == 0 {
@@ -2116,7 +2140,7 @@ func (p *Painter) glyphs(l *text.Layout, x, y float32, c style.Color, colorAt fu
 			}
 			gb := baseline
 			if g.Y != line.Baseline {
-				gb = sys.Baseline((y+g.Y)*s + gs.dy)
+				gb = p.textBaseline((y+g.Y)*s + gs.dy)
 			}
 			p.s.Glyphs = append(p.s.Glyphs, scene.Glyph{
 				X: float32(math.Floor(float64(pen))) + gi.Left, Y: gb + gi.Top, W: float32(gi.W), H: float32(gi.H),

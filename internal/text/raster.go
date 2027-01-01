@@ -547,7 +547,9 @@ func (s *System) glyph(f *Font, id uint32, scale, x float32, shade Shade, opaque
 
 // AppendGlyphs appends the scene glyphs of a layout's visible lines under
 // a single lock acquisition, avoiding per-glyph mutex and map overhead.
-func (s *System) AppendGlyphs(dst []scene.Glyph, l *Layout, x, y, scale, dx, dy, clipY0, clipY1 float32, shade Shade, opaque, hint bool, gc scene.Color, gw uint16) ([]scene.Glyph, int) {
+// When nearestBaseline is true, baselines round to the nearest whole device
+// pixel instead of the engine's default snapping.
+func (s *System) AppendGlyphs(dst []scene.Glyph, l *Layout, x, y, scale, dx, dy, clipY0, clipY1 float32, shade Shade, opaque, hint, nearestBaseline bool, gc scene.Color, gw uint16) ([]scene.Glyph, int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	eng := s.engine()
@@ -566,7 +568,12 @@ func (s *System) AppendGlyphs(dst []scene.Glyph, l *Layout, x, y, scale, dx, dy,
 			culls++
 			continue
 		}
-		baseline := eng.baseline((y+line.Baseline)*scale + dy)
+		var baseline float32
+		if nearestBaseline {
+			baseline = nearest((y+line.Baseline)*scale + dy)
+		} else {
+			baseline = eng.baseline((y+line.Baseline)*scale + dy)
+		}
 		for i := range line.Glyphs {
 			g := &line.Glyphs[i]
 			if g.Object {
@@ -593,7 +600,11 @@ func (s *System) AppendGlyphs(dst []scene.Glyph, l *Layout, x, y, scale, dx, dy,
 			}
 			gb := baseline
 			if g.Y != line.Baseline {
-				gb = eng.baseline((y+g.Y)*scale + dy)
+				if nearestBaseline {
+					gb = nearest((y+g.Y)*scale + dy)
+				} else {
+					gb = eng.baseline((y+g.Y)*scale + dy)
+				}
 			}
 			dst = append(dst, scene.Glyph{
 				X: float32(math.Floor(float64(pen))) + gi.Left + carry, Y: gb + gi.Top, W: float32(gi.W), H: float32(gi.H),
@@ -664,6 +675,10 @@ func (s *System) Baseline(y float32) float32 {
 	defer s.mu.Unlock()
 	return s.engine().baseline(y)
 }
+
+// NearestBaseline returns the whole device pixel nearest to a baseline y,
+// as WebKit rounds baselines on macOS.
+func NearestBaseline(y float32) float32 { return nearest(y) }
 
 // unhinting is an engine that fits glyphs' outlines to the pixel grid,
 // which can draw them as they are too (Glyph's hint).

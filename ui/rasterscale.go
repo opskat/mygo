@@ -273,12 +273,12 @@ type glyphSpace struct {
 // the scale starts or stops changing, the baseline goes from one to the
 // other by settleStep a frame, rather than in one frame, by as much as a
 // pixel (#2752).
-func (gs *glyphSpace) settle(sys *text.System, y float32) {
+func (gs *glyphSpace) settle(p *Painter, y float32) {
 	if gs.ya == 0 {
 		return
 	}
 	u := gs.ya*y + gs.yc // where the scale puts it in the frame
-	snapped := sys.Baseline(u) - u
+	snapped := p.textBaseline(u) - u
 	f := u + snapped
 	if w := gs.w; w != nil {
 		target := snapped
@@ -296,7 +296,7 @@ func (gs *glyphSpace) settle(sys *text.System, y float32) {
 		}
 		f = u + off
 	}
-	gs.shift = f - (gs.ya*sys.Baseline(y) + gs.yc)
+	gs.shift = f - (gs.ya*p.textBaseline(y) + gs.yc)
 }
 
 // glyphSpace returns where the glyphs of l, laid out from (x, y), lie and

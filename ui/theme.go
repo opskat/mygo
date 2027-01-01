@@ -7,6 +7,20 @@ import (
 	"github.com/egoist/mygo/style"
 )
 
+// TextRendering chooses how ordinary text is rasterized and how its
+// baselines snap to device pixels on macOS.
+type TextRendering uint8
+
+const (
+	// SystemText draws text as the platform's own text stack does.
+	SystemText TextRendering = iota
+	// WebText draws text on macOS as WebKit does for
+	// -webkit-font-smoothing: antialiased: without font smoothing, and
+	// with baselines rounded to the nearest whole device pixel. On other
+	// platforms it has no effect.
+	WebText
+)
+
 // Theme holds the colors and metrics of a window. Styles name its colors
 // through style.Palette, so that they follow the theme the window shows;
 // Resolve gives a color as the theme shows it. Components can associate
@@ -93,6 +107,10 @@ type Theme struct {
 	Radius   float32
 	FontSize float32
 	Font     string
+	// TextRendering chooses how text is rasterized and its baselines
+	// snapped on macOS: SystemText (the default) follows AppKit, and
+	// WebText matches WebKit's antialiased text.
+	TextRendering TextRendering
 	// Spacing is the unit of room that Space measures in, to size the
 	// paddings and gaps of an app's own elements in step: 4 by default,
 	// 3 compact, 5 roomy; 0 is 4. The built-in widgets' paddings, gaps

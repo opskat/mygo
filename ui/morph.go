@@ -476,8 +476,11 @@ func (p *Painter) morph(id nodeID, cm *contentMotion, v float32, l *text.Layout,
 		if alpha <= 0.001 || size <= 0 {
 			return
 		}
+		if p.webText() {
+			shade = text.Flat
+		}
 		pen, base := (bx+rx)*s, (by+ry)*s
-		origin, baseline := sys.Origin(g.Font, s, pen, p.lcd()), sys.Baseline(base)
+		origin, baseline := sys.Origin(g.Font, s, pen, p.lcd()), p.textBaseline(base)
 		// Drawn near the size it shows, a quarter of an octave apart, so
 		// that it stretches by 9% at most and the atlas holds few sizes of
 		// it, from a pen on a whole pixel; at its size, as text at rest
