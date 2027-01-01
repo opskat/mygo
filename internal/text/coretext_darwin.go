@@ -1444,23 +1444,47 @@ func (e *coreText) typesetLines(typesetter uintptr, start, n int, width float32,
 			count = adjustBreak(start, count, n, breaks, wholeWords, keepWords, index)
 		}
 		runMark, glyphMark := len(e.shapeScratch.runs), len(e.shapeScratch.glyphs)
-		line := ct.typesetterCreateLine(typesetter, cfRange{start, count})
-		if line == 0 {
+		var sl shapedLine
+		var expanded bool
+		var closed float32
+		shape := func() bool {
+			e.shapeScratch.runs = e.shapeScratch.runs[:runMark]
+			e.shapeScratch.glyphs = e.shapeScratch.glyphs[:glyphMark]
+			line := ct.typesetterCreateLine(typesetter, cfRange{start, count})
+			if line == 0 {
+				return false
+			}
+			sl, expanded, closed = e.lineMetrics(line, index, n, text, italic, webMetrics)
+			ct.release(line)
+			return true
+		}
+		if !shape() {
 			break
 		}
-		sl, expanded := e.lineMetrics(line, index, n, text, italic, webMetrics)
-		ct.release(line)
-		// When uncompressing CJK punctuation widens a wrapped line past
-		// width, ask Core Text for a narrower break so the line stays
-		// within width.
-		if webMetrics && width > 0 && expanded && count > 1 {
+		if webMetrics && width > 0 {
+			// Core Text breaks lines counting the room closeCJKGaps takes
+			// out: let it fill that room, until no more fits.
+			for closed > 1e-3 && count < n-start {
+				next := ct.suggestLineBreak(typesetter, start, float64(width)+float64(closed)+1.0/1024)
+				next = adjustBreak(start, next, n, breaks, wholeWords, keepWords, index)
+				if next <= count {
+					break
+				}
+				count = next
+				if !shape() {
+					return lines
+				}
+			}
+			// When uncompressing CJK punctuation widens a wrapped line past
+			// width, ask Core Text for a narrower break so the line stays
+			// within width.
 			limit := float32(float64(width) + 1.0/1024)
-			for count > 1 {
+			for expanded && count > 1 {
 				visW := visibleLineWidth(sl, text)
 				if visW <= limit {
 					break
 				}
-				next := max(ct.suggestLineBreak(typesetter, start, max(float64(width)-float64(visW-width)+1.0/1024, 0.5)), 1)
+				next := max(ct.suggestLineBreak(typesetter, start, max(float64(width)+float64(closed)-float64(visW-width)+1.0/1024, 0.5)), 1)
 				next = adjustBreak(start, next, n, breaks, wholeWords, keepWords, index)
 				if next >= count {
 					next = count - 1
@@ -1472,14 +1496,11 @@ func (e *coreText) typesetLines(typesetter uintptr, start, n int, width float32,
 					break
 				}
 				count = next
-				e.shapeScratch.runs = e.shapeScratch.runs[:runMark]
-				e.shapeScratch.glyphs = e.shapeScratch.glyphs[:glyphMark]
-				line = ct.typesetterCreateLine(typesetter, cfRange{start, count})
-				if line == 0 {
-					break
+				wasExpanded := expanded
+				if !shape() {
+					return lines
 				}
-				sl, _ = e.lineMetrics(line, index, n, text, italic, webMetrics)
-				ct.release(line)
+				expanded = wasExpanded
 			}
 		}
 		lines = e.addLine(mark, sl)
@@ -1692,14 +1713,17 @@ func (e *coreText) tabStyle(rtl bool, interval float32) uintptr {
 // line reads the runs of a line of a text that italic says is italic,
 // but for the runs styleSpans marked as not the text's.
 func (e *coreText) line(line uintptr, index []int, n int, italic bool) shapedLine {
-	sl, _ := e.lineMetrics(line, index, n, nil, italic, false)
+	sl, _, _ := e.lineMetrics(line, index, n, nil, italic, false)
 	return sl
 }
 
-func (e *coreText) lineMetrics(line uintptr, index []int, n int, text []rune, italic, webMetrics bool) (shapedLine, bool) {
+// lineMetrics is line, which under webMetrics lays CJK text out as WebKit
+// does: it reports whether that widened punctuation, and the room between
+// scripts it took out.
+func (e *coreText) lineMetrics(line uintptr, index []int, n int, text []rune, italic, webMetrics bool) (sl shapedLine, expanded bool, closed float32) {
 	at := func(i int) int { return index[max(0, min(i, n))] }
 	r := ct.lineGetStringRange(line)
-	sl := shapedLine{start: at(r.location), end: at(r.location + r.length)}
+	sl = shapedLine{start: at(r.location), end: at(r.location + r.length)}
 	runs := ct.lineGetGlyphRuns(line)
 	mark := len(e.shapeScratch.runs)
 	runCount := ct.arrayGetCount(runs)
@@ -1745,12 +1769,50 @@ func (e *coreText) lineMetrics(line uintptr, index []int, n int, text []rune, it
 		}
 		sl.runs = e.addRun(mark, sr)
 	}
+	if webMetrics && len(text) > 0 {
+		closed = closeCJKGaps(sl.runs, text, trackings)
+	}
 	penAdvances(sl.runs)
-	expanded := false
 	if webMetrics && len(text) > 0 {
 		expanded = uncompressCJKPunct(sl.runs, text, trackings)
 	}
-	return sl, expanded
+	return sl, expanded, closed
+}
+
+// closeCJKGaps takes out the room Core Text leaves beside CJK letters and
+// punctuation, as between Han and Latin letters, in the advance of the
+// glyph before it: WebKit leaves none, its text-autospace being
+// no-autospace. It returns the room taken out.
+func closeCJKGaps(runs []shapedRun, text []rune, trackings []float32) float32 {
+	cjk := func(g *Glyph) bool {
+		return g.Cluster >= 0 && g.Cluster < len(text) && isCJKSpaced(text[g.Cluster])
+	}
+	var closed, tracking float32
+	var prev *Glyph
+	for i := range runs {
+		for j := range runs[i].glyphs {
+			g := &runs[i].glyphs[j]
+			if prev != nil && !prev.RTL && !g.RTL && prev.Cluster != g.Cluster && (cjk(prev) || cjk(g)) {
+				id := uint16(prev.ID)
+				var adv cgSize
+				ct.fontGetAdvances(prev.Font.native, ctFontOrientationDefault, &id, &adv, 1)
+				if room := prev.Advance - float32(adv.w) - tracking; room > 1e-3 {
+					prev.Advance -= room
+					closed += room
+				}
+			}
+			g.X -= closed
+			prev, tracking = g, trackings[i]
+		}
+	}
+	return closed
+}
+
+// isCJKSpaced reports whether Core Text may leave room beside r when it
+// stands next to another script or to punctuation.
+func isCJKSpaced(r rune) bool {
+	return unicode.In(r, unicode.Han, unicode.Hiragana, unicode.Katakana, unicode.Hangul, unicode.Bopomofo) ||
+		r == 0x30FC || isCJKFullwidthPunct(r)
 }
 
 // uncompressCJKPunct restores fullwidth cmap glyphs and nominal advances for

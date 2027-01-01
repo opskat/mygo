@@ -199,3 +199,33 @@ func TestHasGlyph(t *testing.T) {
 		t.Error("Helvetica at 14px should not have U+F79A")
 	}
 }
+
+// Widths measured in WebKit at font: 14px system-ui.
+func TestWebMetricsNoRoomBetweenScripts(t *testing.T) {
+	s := newSystem()
+	style := Style{Family: "system-ui", Size: 14, WebMetrics: true}
+	for _, tc := range []struct {
+		text string
+		want float32
+	}{
+		{"途（", 27.7821},
+		{"I可", 17.4868},
+		{"，A", 23.1743},
+		{"描述该分组的用途（可选，AI可见）", 221.2447},
+	} {
+		if got := s.Layout(Params{Text: tc.text, Style: style}).Width; math.Abs(float64(got-tc.want)) > 0.05 {
+			t.Errorf("%q is %.4f wide, want %.4f", tc.text, got, tc.want)
+		}
+	}
+
+	// A line takes what fits once the room is gone.
+	const text = "用AI看B的C和D再E"
+	w := s.Layout(Params{Text: text, Style: style}).Width
+	if n := len(s.Layout(Params{Text: text, Style: style, Width: w}).Lines); n != 1 {
+		t.Errorf("%d lines at the width of the text, want 1", n)
+	}
+	l := s.Layout(Params{Text: text + text, Style: style, Width: w})
+	if len(l.Lines) != 2 || l.Lines[0].End != len([]rune(text)) {
+		t.Errorf("lines %+v, want the text once on each of two", l.Lines)
+	}
+}
