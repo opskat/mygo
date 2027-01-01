@@ -4,7 +4,10 @@ package web
 
 import (
 	"bytes"
+	"encoding/base64"
+	"fmt"
 	"image"
+	"image/png"
 	"log"
 	"math"
 	"slices"
@@ -1266,6 +1269,13 @@ func (s *surface) SetCursor(c platform.Cursor) {
 	name := "default"
 	if int(c) < len(cursors) && cursors[c] != "" {
 		name = cursors[c]
+	}
+	if c := platform.CursorImageOf(c); c != nil {
+		img, hot := c.At(1)
+		var b bytes.Buffer
+		if png.Encode(&b, img) == nil {
+			name = fmt.Sprintf("url(data:image/png;base64,%s) %d %d, default", base64.StdEncoding.EncodeToString(b.Bytes()), hot.X, hot.Y)
+		}
 	}
 	s.canvas.Get("style").Set("cursor", name)
 }

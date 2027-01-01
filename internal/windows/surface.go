@@ -855,7 +855,7 @@ func (s *surface) CaptureKeys(on bool) { s.capture = on }
 func (s *surface) SetCursor(c platform.Cursor) {
 	s.cursor = c
 	if s.ownsCursor() {
-		procSetCursor.Call(cursorHandle(c))
+		procSetCursor.Call(s.cursorHandle())
 	}
 }
 
@@ -898,6 +898,16 @@ func (s *surface) canApplyCursor(capture, under uintptr, pt point, client rect) 
 		return false
 	}
 	return pt.X >= client.Left && pt.Y >= client.Top && pt.X < client.Right && pt.Y < client.Bottom
+}
+
+// cursorHandle returns the handle of the surface's cursor.
+func (s *surface) cursorHandle() uintptr {
+	if img := platform.CursorImageOf(s.cursor); img != nil {
+		if h := imageCursor(img, s.dpi()); h != 0 {
+			return h
+		}
+	}
+	return cursorHandle(s.cursor)
 }
 
 func cursorHandle(c platform.Cursor) uintptr {
@@ -1438,7 +1448,7 @@ func (s *surface) message(hwnd uintptr, m uint32, wp, lp uintptr) (uintptr, bool
 			if s.webCursor() {
 				return 1, true // the page's
 			}
-			procSetCursor.Call(cursorHandle(s.cursor))
+			procSetCursor.Call(s.cursorHandle())
 			return 1, true
 		}
 	case wmGetDlgCode:

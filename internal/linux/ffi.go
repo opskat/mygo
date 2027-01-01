@@ -244,6 +244,7 @@ var (
 	gdkToplevelSetIconList          func(t, list ptr)
 	gdkToplevelSetStartupID         func(t ptr, id *byte)
 	gdkCursorNewFromName            func(name *byte, fallback ptr) ptr
+	gdkCursorNewFromTexture         func(texture ptr, hotX, hotY int32, fallback ptr) ptr
 	gdkKeyvalFromName               func(name *byte) uint32
 	gdkKeyvalName                   func(keyval uint32) ptr
 	gdkKeyvalToLower                func(keyval uint32) uint32
@@ -784,6 +785,7 @@ func load() error {
 	mustBind(t, &gdkToplevelSetIconList, "gdk_toplevel_set_icon_list")
 	mustBind(t, &gdkToplevelSetStartupID, "gdk_toplevel_set_startup_id")
 	mustBind(t, &gdkCursorNewFromName, "gdk_cursor_new_from_name")
+	mustBind(t, &gdkCursorNewFromTexture, "gdk_cursor_new_from_texture")
 	mustBind(t, &gdkKeyvalFromName, "gdk_keyval_from_name")
 	mustBind(t, &gdkKeyvalName, "gdk_keyval_name")
 	mustBind(t, &gdkKeyvalToLower, "gdk_keyval_to_lower")

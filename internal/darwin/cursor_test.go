@@ -3,6 +3,7 @@
 package darwin
 
 import (
+	"image"
 	"testing"
 
 	"github.com/egoist/mygo/internal/platform"
@@ -39,6 +40,22 @@ func TestCursors(t *testing.T) {
 			if nsCursor(c) == arrow {
 				t.Errorf("cursor %d is the arrow, though its fallback is public", c)
 			}
+		}
+	})
+}
+
+func TestImageCursor(t *testing.T) {
+	load()
+	withPool(func() {
+		img := image.NewRGBA(image.Rect(0, 0, 48, 32))
+		img.Pix[3] = 255
+		c := platform.AddCursorImage(&platform.CursorImage{Img: img, Hot: image.Pt(6, 4), Scale: 2})
+		cur := nsCursor(c)
+		if cur == 0 || cur != nsCursor(c) {
+			t.Fatal("an image cursor has no lasting NSCursor")
+		}
+		if hot := msgPoint(cur, sel("hotSpot")); hot != (NSPoint{3, 2}) {
+			t.Errorf("hot spot = %v, want 3, 2 points", hot)
 		}
 	})
 }

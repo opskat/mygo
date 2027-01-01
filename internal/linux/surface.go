@@ -839,6 +839,11 @@ var cursorFallbacks = map[platform.Cursor]string{
 
 // gdkCursor returns the GdkCursor of c, which the surfaces share.
 func gdkCursor(c platform.Cursor) ptr {
+	if img := platform.CursorImageOf(c); img != nil {
+		if cur := imageCursor(img); cur != 0 {
+			return cur
+		}
+	}
 	if cur, ok := surfaceCursors[c]; ok {
 		return cur
 	}
@@ -856,6 +861,25 @@ func gdkCursor(c platform.Cursor) ptr {
 	}
 	surfaceCursors[c] = cur
 	return cur
+}
+
+// imageCursor returns the GdkCursor of an app's image, or 0. GDK shows a
+// cursor's texture at a DIP a pixel.
+func imageCursor(c *platform.CursorImage) ptr {
+	return ptr(c.Native(0, func() (uintptr, func()) {
+		img, hot := c.At(1)
+		w, h := img.Rect.Dx(), img.Rect.Dy()
+		px := make([]byte, w*h*4)
+		for i := 0; i < len(px); i += 4 {
+			px[i], px[i+1], px[i+2], px[i+3] = img.Pix[i+2], img.Pix[i+1], img.Pix[i], img.Pix[i+3]
+		}
+		data := bytesOf(px)
+		texture := gdkMemoryTextureNew(int32(w), int32(h), 0, data, uintptr(w*4)) // premultiplied BGRA
+		gBytesUnref(data)
+		cur := gdkCursorNewFromTexture(texture, int32(hot.X), int32(hot.Y), 0)
+		gObjectUnref(texture)
+		return uintptr(cur), func() { gObjectUnref(cur) }
+	}))
 }
 
 // CaptureKeys gives the content every key pressed in the window first:

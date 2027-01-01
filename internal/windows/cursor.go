@@ -9,7 +9,10 @@ import (
 	"github.com/egoist/mygo/internal/platform"
 )
 
-var procCreateCursor = user32.NewProc("CreateCursor")
+var (
+	procCreateCursor  = user32.NewProc("CreateCursor")
+	procDestroyCursor = user32.NewProc("DestroyCursor")
+)
 
 const smCxCursor = 13
 
@@ -113,4 +116,49 @@ func cursorMasks(c platform.Cursor, size int) (and, xor []byte, hx, hy int) {
 		}
 	}
 	return and, xor, hx, hy
+}
+
+// imageCursor returns the cursor of an app's image on a display of dpi, or
+// 0.
+func imageCursor(c *platform.CursorImage, dpi int) uintptr {
+	return c.Native(dpi, func() (uintptr, func()) {
+		img, hot := c.At(float64(dpi) / 96)
+		w, h := img.Rect.Dx(), img.Rect.Dy()
+		hdr := bitmapInfoHeader{Width: int32(w), Height: -int32(h), Planes: 1, BitCount: 32}
+		hdr.Size = uint32(unsafe.Sizeof(hdr))
+		var bits uintptr
+		color, _, _ := procCreateDIBSection.Call(0, uintptr(unsafe.Pointer(&hdr)), 0, uintptr(unsafe.Pointer(&bits)), 0, 0)
+		if color == 0 || bits == 0 {
+			return 0, nil
+		}
+		defer procDeleteObject.Call(color)
+		// A cursor's pixels are BGRA of straight alpha, as an icon's.
+		px := unsafe.Slice((*uint32)(native(bits)), w*h)
+		for i := range px {
+			p := img.Pix[i*4 : i*4+4 : i*4+4]
+			if a := uint32(p[3]); a != 0 {
+				un := func(v byte) uint32 { return min((uint32(v)*255+a/2)/a, 255) }
+				px[i] = a<<24 | un(p[0])<<16 | un(p[1])<<8 | un(p[2])
+			}
+		}
+		mask := make([]byte, (w+15)/16*2*h)
+		// A cursor without any alpha is drawn by its mask alone: an image
+		// that shows nothing hides the pointer.
+		for i := range mask {
+			mask[i] = 0xff
+		}
+		for i, v := range px {
+			if v>>24 != 0 {
+				mask[i/w*((w+15)/16*2)+i%w/8] &^= 0x80 >> (i % w % 8)
+			}
+		}
+		m, _, _ := procCreateBitmap.Call(uintptr(w), uintptr(h), 1, 1, uintptr(unsafe.Pointer(&mask[0])))
+		if m == 0 {
+			return 0, nil
+		}
+		defer procDeleteObject.Call(m)
+		ii := iconInfo{X: uint32(hot.X), Y: uint32(hot.Y), Mask: m, Color: color}
+		cur, _, _ := procCreateIconIndirect.Call(uintptr(unsafe.Pointer(&ii)))
+		return cur, func() { procDestroyCursor.Call(cur) }
+	})
 }

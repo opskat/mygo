@@ -919,6 +919,11 @@ func (s *surface) applyCursor() {
 // nsCursor returns the NSCursor of c. The diagonal resize cursors are the
 // frame resize cursors of macOS 15, else AppKit's own older ones.
 func nsCursor(c platform.Cursor) id {
+	if img := platform.CursorImageOf(c); img != nil {
+		if cur := imageCursor(img); cur != 0 {
+			return cur
+		}
+	}
 	cls := class("NSCursor")
 	if c == platform.CursorResizeNWSE || c == platform.CursorResizeNESW {
 		corner, older := uintptr(1|2), spiWindowResizeNorthWestSouthEastCursor // top left
@@ -996,20 +1001,39 @@ var hiddenCursor id
 // it everywhere until unhidden.
 func noCursor() id {
 	if hiddenCursor == 0 {
-		// A PNG of one transparent pixel.
-		var png bytes.Buffer
-		if err := pngenc.Encode(&png, image.NewNRGBA(image.Rect(0, 0, 1, 1))); err != nil {
-			return send(class("NSCursor"), "arrowCursor")
-		}
-		b := png.Bytes()
-		withPool(func() {
-			data := send(class("NSData"), "dataWithBytes:length:", uintptr(unsafe.Pointer(&b[0])), uintptr(len(b)))
-			img := send(send(class("NSImage"), "alloc"), "initWithData:", uintptr(data))
-			hiddenCursor = msgInitIDPoint(send(class("NSCursor"), "alloc"), sel("initWithImage:hotSpot:"), img, NSPoint{})
-			send(img, "release")
-		})
+		hiddenCursor = newCursor(image.NewNRGBA(image.Rect(0, 0, 1, 1)), NSSize{1, 1}, NSPoint{})
+	}
+	if hiddenCursor == 0 {
+		return send(class("NSCursor"), "arrowCursor")
 	}
 	return hiddenCursor
+}
+
+// imageCursor returns the NSCursor of an app's image, or 0.
+func imageCursor(c *platform.CursorImage) id {
+	return id(c.Native(0, func() (uintptr, func()) {
+		k := float64(c.Scale)
+		b := c.Img.Rect
+		cur := newCursor(c.Img, NSSize{float64(b.Dx()) / k, float64(b.Dy()) / k}, NSPoint{float64(c.Hot.X) / k, float64(c.Hot.Y) / k})
+		return uintptr(cur), func() { send(cur, "release") }
+	}))
+}
+
+// newCursor makes an NSCursor of img at size points, or returns 0.
+func newCursor(img image.Image, size NSSize, hot NSPoint) (cur id) {
+	var png bytes.Buffer
+	if err := pngenc.Encode(&png, img); err != nil {
+		return 0
+	}
+	b := png.Bytes()
+	withPool(func() {
+		data := send(class("NSData"), "dataWithBytes:length:", uintptr(unsafe.Pointer(&b[0])), uintptr(len(b)))
+		ns := send(send(class("NSImage"), "alloc"), "initWithData:", uintptr(data))
+		msgSetSize(ns, sel("setSize:"), size)
+		cur = msgInitIDPoint(send(class("NSCursor"), "alloc"), sel("initWithImage:hotSpot:"), ns, hot)
+		send(ns, "release")
+	})
+	return cur
 }
 
 func (s *surface) SetCursor(c platform.Cursor) {
