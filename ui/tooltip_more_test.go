@@ -919,3 +919,40 @@ func TestTooltipFocusTakesOverPendingHover(t *testing.T) {
 		}
 	})
 }
+
+// TestElementTooltipDelay: an element's own delay goes before its theme's,
+// and 0 gives the theme's back.
+func TestElementTooltipDelay(t *testing.T) {
+	var save Element
+	tt := NewTester(func() {
+		Column().Style(style.Padding(80, 40), style.Gap(20), style.Align(style.Start)).Children(func() {
+			save = Button("Save").Tooltip("Saves the file").TooltipDelay(time.Second)
+			Button("Open").Tooltip("Opens a file").TooltipDelay(-1)
+		})
+	}, 400, 400)
+	away := func() {
+		tt.MoveTo(Point{390, 390})
+		tt.Advance(10 * time.Second)
+	}
+	tt.Hover("Open")
+	if !tt.HasText("Opens a file") {
+		t.Fatal("a negative delay does not show the tip at once")
+	}
+	away()
+	tt.Hover("Save")
+	tt.Advance(900 * time.Millisecond)
+	if tt.HasText("Saves the file") {
+		t.Fatal("the tip shows before the element's delay")
+	}
+	tt.Advance(110 * time.Millisecond)
+	if !tt.HasText("Saves the file") {
+		t.Fatal("no tip after the element's delay")
+	}
+	away()
+	save.TooltipDelay(0)
+	tt.Hover("Save")
+	tt.Advance(610 * time.Millisecond)
+	if !tt.HasText("Saves the file") {
+		t.Fatal("no tip after the theme's delay")
+	}
+}

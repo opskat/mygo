@@ -196,6 +196,17 @@ func (el Element) TooltipAtPointer(axes ...style.Axis) Element {
 	return el.tipPlace(func(tp *tipPlace) { tp.follow, tp.still = f, true })
 }
 
+// TooltipDelay has the element's tip, that of Tooltip or TooltipBase, show
+// after the pointer rested on it for d, in place of the theme's
+// TooltipDelay: a negative d shows it at once, and 0 is the theme's again.
+// It says for one element what a Themed around it would, without a box of
+// its own in the layout:
+//
+//	row.Tooltip(file.Path).TooltipAtPointer().TooltipDelay(time.Second)
+func (el Element) TooltipDelay(d time.Duration) Element {
+	return el.tipPlace(func(tp *tipPlace) { tp.delay = d })
+}
+
 // tipAxes returns the axes of TooltipFollowsPointer and TooltipAtPointer
 // as a layer's follow: across (1), down (2), or both (3) for none.
 func tipAxes(axes []style.Axis) uint8 {
@@ -216,13 +227,15 @@ func tipAxes(axes []style.Axis) uint8 {
 
 // tipPlace is how TooltipPlacement, TooltipFollowsPointer and
 // TooltipAtPointer place the tip of an element made gen: still, it stays
-// where the pointer was as it showed.
+// where the pointer was as it showed. delay is its TooltipDelay, 0 for the
+// theme's.
 type tipPlace struct {
 	gen    uint32
 	place  Placement
 	set    bool
 	follow uint8
 	still  bool
+	delay  time.Duration
 }
 
 // tipPlace changes how the element's tip is placed with fn.
@@ -422,11 +435,14 @@ type tipState struct {
 
 // delay returns how long the pointer rests on id before its tip shows,
 // and for how long after a tip went id's shows at once, negative for
-// never: the TooltipDelay and the TooltipWarm of id's theme, a Themed's
-// around it too.
+// never: id's own TooltipDelay, else the TooltipDelay and the TooltipWarm
+// of its theme, a Themed's around it too.
 func (t *tipState) delay(id nodeID) (delay, warm time.Duration) {
 	th := t.e.themeOf(id)
 	delay, warm = th.TooltipDelay, th.TooltipWarm
+	if tp, ok := t.places[id]; ok && tp.gen == t.e.n(id).gen && tp.delay != 0 {
+		delay = tp.delay
+	}
 	switch {
 	case delay < 0:
 		delay = 0
