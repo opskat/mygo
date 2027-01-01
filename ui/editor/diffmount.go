@@ -456,6 +456,9 @@ func (d *DiffState) mountDivider() ui.Element {
 	div = ui.Box().Role(ui.RoleSplitter).Label(tx.Divider()).Focusable().FocusRing(false).
 		Style(style.Dynamic(func() style.Attr {
 			bg := style.Palette.Border
+			if d.NoDividerLine {
+				bg = style.Transparent
+			}
 			if bridged.Get() {
 				// The bridge of connectors is there instead.
 				bg = style.Transparent
@@ -498,6 +501,9 @@ func (d *DiffState) mountGrip() ui.Element {
 		// only while the pointer is over it or it is held.
 		ui.Box().Style(style.Dynamic(func() style.Attr {
 			bg := style.Palette.Border
+			if d.NoDividerLine {
+				bg = style.Transparent
+			}
 			if bridged.Get() && !hovered.Get() {
 				bg = style.Transparent
 			}

@@ -16,6 +16,9 @@ const diffBridgeWidth = 56
 // gapW is the width of what lies between the sides: 1 DIP for the line,
 // or the bridge.
 func (s *diffSplit) gapW() float32 {
+	if s.noGap {
+		return 0
+	}
 	if s.gap < 1 {
 		return 1
 	}
@@ -25,7 +28,12 @@ func (s *diffSplit) gapW() float32 {
 // bridgeGap is the gap the options ask for between the sides.
 func (d *DiffState) bridgeGap() float32 {
 	if d.unaligned() {
+		d.split.noGap = false
 		return diffBridgeWidth
+	}
+	d.split.noGap = d.NoGap
+	if d.NoGap {
+		return 0
 	}
 	return 1
 }

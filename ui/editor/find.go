@@ -18,17 +18,18 @@ import (
 // search: a query, case sensitive or not, whole words, a regular
 // expression, in the selections or everywhere, and its replacement.
 type finder struct {
-	open        bool
-	replacing   bool
-	query       string
-	replace     string
-	caseSens    bool
-	wholeWord   bool
-	regex       bool
-	inSelection bool
-	scope       []sel
-	focusQuery  bool
-	typed       string // the query as the matches were last chosen for
+	open         bool
+	replacing    bool
+	query        string
+	replace      string
+	caseSens     bool
+	wholeWord    bool
+	regex        bool
+	inSelection  bool
+	scope        []sel
+	focusQuery   bool
+	focusReplace bool
+	typed        string // the query as the matches were last chosen for
 	// The matches of the last search, and the text and options it was of;
 	// subs are a regular expression's submatches, as found in the text.
 	matches  []diffRange
@@ -161,8 +162,10 @@ func (f *finder) show(ed *editor, replace bool) {
 	}
 	// The selection, or the word at the caret, seeds the query.
 	p := ed.primary()
+	seeded := false
 	if !p.empty() && ed.view.text.LineOf(p.start()) == ed.view.text.LineOf(p.end()) {
 		f.query = ed.slice(p.start(), p.end())
+		seeded = true
 	} else if p.empty() && !ed.o.noCaretFind {
 		if a, z := wordAt(ed.view.text, p.head, ed.wordChars()); z > a && f.query == "" {
 			f.query = ed.slice(a, z)
@@ -172,6 +175,11 @@ func (f *finder) show(ed *editor, replace bool) {
 		f.scope = nil
 	}
 	f.focusQuery = true
+	f.focusReplace = false
+	if replace && ed.o.findReplaceFocusesReplace && seeded {
+		f.focusQuery = false
+		f.focusReplace = true
+	}
 	f.stale = true
 	f.scrollTo = true
 	// The bar opens anew: its match comes into view again, even one the

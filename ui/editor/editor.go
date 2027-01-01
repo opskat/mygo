@@ -110,6 +110,18 @@ type options struct {
 	noDefinitionClick, noDefinitionLink bool
 	// noCaretFind is DiffState's NoCaretFind.
 	noCaretFind bool
+	// findBarDockTop, alwaysOverviewMarks and completionPopoverFlush are
+	// State's options of the same names.
+	findBarDockTop, alwaysOverviewMarks, completionPopoverFlush bool
+	completionAtCaret, findFieldDimsSelection                   bool
+	findReplaceFocusesReplace, findMatchAboveSelection          bool
+	findMatchSquare                                             bool
+	findMatchMarkX, findMatchMarkWidth                          float32
+	highlightWordAtCaret                                        bool
+	// gutterOldNumbers, gutterLeading, gutterNumbers and
+	// gutterDecorations are State's fixed gutter widths; gutterNumbers
+	// zero keeps the default layout.
+	gutterOldNumbers, gutterLeading, gutterNumbers, gutterDecorations float32
 }
 
 // sharedScroll is the vertical scroll several editors share: the sides of
@@ -1243,6 +1255,10 @@ func (ed *editor) numbersOn() bool {
 
 func (ed *editor) gutterWidth() float32 {
 	v := &ed.view
+	if ed.o.gutterNumbers > 0 {
+		w := ed.o.gutterOldNumbers + ed.o.gutterLeading + ed.o.gutterNumbers + ed.o.gutterDecorations
+		return float32(math.Ceil(float64(w)))
+	}
 	w := float32(0)
 	if ed.numbersOn() {
 		digits := max(ed.o.minDigits, len(strconv.Itoa(v.text.LineCount())))

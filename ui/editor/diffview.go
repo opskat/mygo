@@ -81,6 +81,52 @@ type DiffState struct {
 	// NoLineNumbers the gutter without numbers.
 	NoBackground  bool
 	NoLineNumbers bool
+	// NoGutterTint leaves diff gutters untinted and keeps changed line
+	// numbers and +/- signs in the theme's normal colors instead of the
+	// change colors.
+	NoGutterTint bool
+	// ShowTrailingNewline shows the empty line after a final newline even
+	// when neither side is editable, as Monaco's diff editor does.
+	ShowTrailingNewline bool
+	// GutterDigits is the minimum number of digits reserved for line
+	// numbers in diff gutters; zero uses the default of three.
+	GutterDigits int
+	// GutterLeading, GutterNumbersWidth and GutterDecorations fix the
+	// gutter's layout to those exact widths; GutterNumbersWidth zero
+	// keeps the default layout. GutterOldNumbersWidth reserves a column
+	// left of the new line numbers for old line numbers in a unified view.
+	GutterLeading         float32
+	GutterNumbersWidth    float32
+	GutterDecorations     float32
+	GutterOldNumbersWidth float32
+	// SignBars draws classic + and - signs as bars rather than text.
+	SignBars bool
+	// GutterPadding is State's GutterPadding for the diff's editors; zero
+	// uses the default of 4 DIPs and a negative value removes it.
+	GutterPadding float32
+	// NoScrollMarks hides the marks of changes on the vertical scroll bars.
+	NoScrollMarks bool
+	// Scrollbar styles the diff's scroll bars as State.Scrollbar does.
+	Scrollbar ScrollbarStyle
+	// SquareWords paints changed words' backgrounds with square corners.
+	SquareWords bool
+	// ActiveLine highlights the lines with a caret in the sides.
+	ActiveLine bool
+	// FillerPhase shifts the diagonal stripes of fillers along x+y, in DIPs.
+	FillerPhase float32
+	// FillerWidth is the width of fillers' diagonal stripes in DIPs;
+	// zero uses 1.
+	FillerWidth float32
+	// FillerBands paints fillers' diagonal stripes as 2 DIP bands at
+	// integer coordinates, as CSS's repeating linear-gradient does.
+	FillerBands bool
+	// NoGap gives the two sides of a split view the full width with no
+	// gap between them, and NoDividerLine hides the divider's line.
+	NoGap         bool
+	NoDividerLine bool
+	// AlwaysOverviewMarks draws diff overview marks along the vertical
+	// scroll bar even when the diff fits without scrolling.
+	AlwaysOverviewMarks bool
 	// Wrap wraps long lines rather than scrolling them sideways.
 	Wrap bool
 	// FitContent makes the viewer as high as its lines, as a file of a
@@ -922,16 +968,21 @@ func (d *DiffState) sideOptions(old bool) options {
 	if pt := d.partial; pt != nil && pt.old == d.Old && pt.new == d.New {
 		maxLine = max(maxLine, pt.maxLine)
 	}
-	digits := max(3, len(strconv.Itoa(maxLine)))
+	minDig := 3
+	if d.GutterDigits > 0 {
+		minDig = d.GutterDigits
+	}
+	digits := max(minDig, len(strconv.Itoa(maxLine)))
 	o := options{
 		readOnly: old && !d.oldEditable() || !old && !d.Editable, font: d.Font, lineHeight: d.LineHeight, tabSize: d.TabSize,
 		wrap: d.Wrap, lineNumbers: LineNumbersOn, whitespace: WhitespaceNone, autoClose: true, bracketColors: d.BracketColors,
 		theme: d.Theme, bindings: d.Bindings, multiCursorModifier: d.MultiCursorModifier, fitContent: d.FitContent, minDigits: digits,
 		scrollPastEnd:  d.ScrollPastEnd && !d.FitContent,
 		keepScrollbars: d.KeepScrollbars, hideScrollbars: d.NoScrollbars,
-		noInvisibles:  d.NoInvisibleCharacters,
-		noCaretFind:   d.NoCaretFind,
-		renderFindBar: d.RenderFindBar, renderGoToLine: d.RenderGoToLine,
+		alwaysOverviewMarks: d.AlwaysOverviewMarks,
+		noInvisibles:        d.NoInvisibleCharacters,
+		noCaretFind:         d.NoCaretFind,
+		renderFindBar:       d.RenderFindBar, renderGoToLine: d.RenderGoToLine,
 	}
 	o.scrollMargin = defaultScrollMargin
 	if d.NoLineNumbers {
@@ -942,6 +993,15 @@ func (d *DiffState) sideOptions(old bool) options {
 		o.diffSide = diffOldSide
 	}
 	o.gutterMarks, o.outerMarks = d.sideMarks(old)
+	o.gutterPad = d.GutterPadding
+	o.scrollbar = d.Scrollbar
+	o.activeLine = d.ActiveLine
+	o.gutterLeading = d.GutterLeading
+	o.gutterNumbers = d.GutterNumbersWidth
+	o.gutterDecorations = d.GutterDecorations
+	if !old && d.Layout == DiffUnified {
+		o.gutterOldNumbers = d.GutterOldNumbersWidth
+	}
 	return o
 }
 
@@ -989,6 +1049,8 @@ type diffSplit struct {
 	grow [2]float32
 	// gap is the width of what lies between the sides.
 	gap float32
+	// noGap gives the sides the full width and no space between them.
+	noGap bool
 }
 
 // widths returns the widths the layout gives the sides in a view w wide,

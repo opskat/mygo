@@ -1,6 +1,7 @@
 package editor
 
 import (
+	"math"
 	"time"
 	"unicode/utf8"
 
@@ -40,7 +41,9 @@ type parts struct {
 	findBox, goBox                        ui.Element
 	barPad                                *ui.Signal[float32]
 	queryIn                               *ui.TextInputElement
+	replaceIn                             *ui.TextInputElement
 	goIn                                  ui.Element
+	queryFocused, replaceFocused          bool
 	caretAnchor, hoverAnchor, popupAnchor ui.Element
 	// markAnchor covers the gutter mark under the pointer and shows its
 	// Tooltip, markTipText.
@@ -143,7 +146,7 @@ func (ed *editor) mountParts(c *ui.Context) {
 	p.caretAnchor, p.hoverAnchor, p.popupAnchor = anchor(), anchor(), anchor()
 	p.markTipText = ui.NewSignal("")
 	p.markAnchor = anchor().Tooltip(p.markTipText)
-	ui.Popover(p.caretAnchor, p.compOpen, func(panel ui.Element) {
+	compPanel := func(panel ui.Element) {
 		panel.Role(ui.RoleList).Label(tx.Completions()).Style(style.Cursor(style.CursorDefault))
 		ui.Dynamic(func() {
 			p.compGen.Get()
@@ -156,7 +159,12 @@ func (ed *editor) mountParts(c *ui.Context) {
 				return struct{}{}
 			})
 		})
-	}, ui.Placement{Side: ui.SideBottom, Align: style.Start, Offset: 2})
+	}
+	if ed.o.completionPopoverFlush {
+		ui.PopoverBase(p.caretAnchor, p.compOpen, compPanel, ui.Placement{Side: ui.SideBottom, Align: style.Start, Offset: 0})
+	} else {
+		ui.Popover(p.caretAnchor, p.compOpen, compPanel, ui.Placement{Side: ui.SideBottom, Align: style.Start, Offset: 2})
+	}
 	ui.Popover(p.hoverAnchor, p.hoverOpen, func(panel ui.Element) {
 		panel.Role(ui.RoleTooltip).OnHover(func(in bool) {
 			ed.hover.over = in
@@ -199,7 +207,11 @@ func (ed *editor) mountBars(c *ui.Context) {
 	tx := ed.texts
 	p.barPad = ui.NewSignal(ed.trackWidth() + 8)
 	p.findBox = ui.Box().PassThrough(true).Style(style.Dynamic(func() style.Attr {
-		return style.Of(style.Direction(style.Horizontal), style.Justify(style.End), style.Align(style.Start), style.Padding(6, p.barPad.Get(), 6, 4))
+		topPad := float32(6)
+		if ed.o.findBarDockTop {
+			topPad = 0
+		}
+		return style.Of(style.Direction(style.Horizontal), style.Justify(style.End), style.Align(style.Start), style.Padding(topPad, p.barPad.Get(), 6, 4))
 	})).Hidden(func() bool { return !p.findOpen.Get() })
 	p.findBox.Children(func() {
 		p.findBar = ui.Box().Role(ui.RoleGroup).Label(tx.Find()).Style(style.Cursor(style.CursorDefault)).
@@ -251,8 +263,39 @@ func (ed *editor) barKey(k ui.KeyEvent) bool {
 		return true
 	case ed.findStepKey(k):
 		return true
+	case ed.findToggleKey(k):
+		return true
 	}
 	return false
+}
+
+// findToggleKey toggles find options with Alt+C/W/R/L (or Cmd+Alt on macOS)
+// while the find bar is open.
+func (ed *editor) findToggleKey(k ui.KeyEvent) bool {
+	if !ed.find.open {
+		return false
+	}
+	wantMod := ui.Alt
+	if isMac() && k.Mods == ui.Cmd|ui.Alt {
+		wantMod = ui.Cmd | ui.Alt
+	}
+	if k.Mods != wantMod {
+		return false
+	}
+	p := &ed.parts
+	switch k.Key {
+	case ui.KeyC:
+		p.caseSens.Set(!p.caseSens.Peek())
+	case ui.KeyW:
+		p.wholeWord.Set(!p.wholeWord.Peek())
+	case ui.KeyR:
+		p.regex.Set(!p.regex.Peek())
+	case ui.KeyL:
+		p.inSel.Set(!p.inSel.Peek())
+	default:
+		return false
+	}
+	return true
 }
 
 // findStepKey goes through the matches with Cmd+G and Shift+Cmd+G (F3
@@ -383,6 +426,12 @@ func (ed *editor) placeParts(w, h float32) {
 			p.queryIn.Focus()
 			p.queryIn.SetTextSelection(0, utf8.RuneCountInString(ed.find.query))
 		}
+		if ed.find.focusReplace {
+			ed.find.focusReplace = false
+			if p.replaceIn != nil && p.replaceIn.Valid() {
+				p.replaceIn.Focus()
+			}
+		}
 	} else {
 		p.findBox.Place(0, 0, 0, 0)
 	}
@@ -405,7 +454,11 @@ func (ed *editor) placeParts(w, h float32) {
 			a.Place(-10, -10, 1, 1)
 			return
 		}
-		a.Place(ed.textX+cr.X-ed.scrollX, float32(float64(cr.Y)-ed.scrollY), 1, cr.H)
+		x := ed.textX + cr.X - ed.scrollX
+		if ed.o.completionAtCaret {
+			x = float32(math.Round(float64(x)))
+		}
+		a.Place(x, float32(float64(cr.Y)-ed.scrollY), 1, cr.H)
 	}
 	// A popover whose text a fold hid has nothing to attach to: it
 	// closes.
@@ -426,6 +479,9 @@ func (ed *editor) placeParts(w, h float32) {
 	}
 	ed.placeMarkTip()
 	at(p.caretAnchor, ed.complete.at, ed.complete.open())
+	if ed.o.completionAtCaret && ed.complete.open() {
+		at(p.caretAnchor, ed.complete.caret, true)
+	}
 	at(p.hoverAnchor, ed.hover.start, ed.hover.shown)
 	at(p.popupAnchor, ed.popup.at, ed.popup.shown)
 	if ed.popup.shown && !ed.popup.focused && p.popupPanel.Valid() {
@@ -574,6 +630,12 @@ func (f *FindBar) do(fn func()) {
 // closes the bar. It returns in.
 func (f *FindBar) QueryInput(in *ui.TextInputElement) *ui.TextInputElement {
 	f.ed.parts.queryIn = in
+	in.OnFocus(func(on bool) {
+		f.ed.parts.queryFocused = on
+		if f.ed.o.findFieldDimsSelection {
+			f.ed.update()
+		}
+	})
 	return in.OnSubmit(func() {
 		mods := f.c.Modifiers()
 		switch {
@@ -591,6 +653,13 @@ func (f *FindBar) QueryInput(in *ui.TextInputElement) *ui.TextInputElement {
 // the match selected, Cmd+Enter all of them, and Escape closes the bar.
 // It returns in.
 func (f *FindBar) ReplacementInput(in *ui.TextInputElement) *ui.TextInputElement {
+	f.ed.parts.replaceIn = in
+	in.OnFocus(func(on bool) {
+		f.ed.parts.replaceFocused = on
+		if f.ed.o.findFieldDimsSelection {
+			f.ed.update()
+		}
+	})
 	return in.OnSubmit(func() {
 		if f.c.Modifiers()&ui.Cmd != 0 {
 			f.ReplaceAll()
@@ -857,6 +926,8 @@ func (k CompletionKind) Icon() string {
 		return "π"
 	case CompletionSnippet:
 		return "⌘"
+	case CompletionOperator:
+		return "±"
 	}
 	return "≡"
 }
@@ -873,6 +944,8 @@ func (k CompletionKind) Token() TokenKind {
 		return TokenType
 	case CompletionConstant:
 		return TokenConstant
+	case CompletionOperator:
+		return TokenOperator
 	}
 	return TokenText
 }

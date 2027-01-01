@@ -49,10 +49,19 @@ type Theme struct {
 	// over past the fourth, in an editor with BracketColors.
 	Brackets [4]style.Color
 	// Match highlights the matches of the find bar, CurrentMatch the one
-	// chosen; Occurrence other occurrences of the selected text.
-	Match        style.Color
-	CurrentMatch style.Color
-	Occurrence   style.Color
+	// chosen; FindMatchOverview colors match marks on the vertical scroll
+	// bar (CurrentMatch when zero); Occurrence other occurrences of the
+	// selected text; WordHighlight and WordHighlightOverview color the word
+	// at the caret when State.HighlightWordAtCaret is set.
+	Match                 style.Color
+	CurrentMatch          style.Color
+	FindMatchOverview     style.Color
+	Occurrence            style.Color
+	WordHighlight         style.Color
+	WordHighlightOverview style.Color
+	// ScrollbarEdge draws a subtle vertical line at the left edge of the
+	// scroll bar's track. Zero draws none.
+	ScrollbarEdge style.Color
 	// IndentGuide draws the indent guides, ActiveIndentGuide the one
 	// around the caret; WrapGuide the guides at the columns the editor
 	// marks; Whitespace the dots and arrows of spaces and tabs shown.
@@ -65,7 +74,12 @@ type Theme struct {
 	Error, Warning, Info, Hint style.Color
 	// Added, Deleted and Modified are the colors of changes, which tint
 	// the lines of diffs, their gutters and the words changed in them.
+	// AddedLine, DeletedLine, AddedWord, DeletedWord and DiffFiller
+	// optionally override those derived tints when non-zero.
 	Added, Deleted, Modified style.Color
+	AddedLine, DeletedLine   style.Color
+	AddedWord, DeletedWord   style.Color
+	DiffFiller               style.Color
 	// Tokens styles the kinds of tokens; a zero color is Text.
 	Tokens [tokenKinds]TokenStyle
 }
@@ -208,7 +222,11 @@ func (ct *Theme) resolve(t *ui.Theme) *Theme {
 	}
 	fill(&out.Match, def.Match)
 	fill(&out.CurrentMatch, def.CurrentMatch)
+	out.FindMatchOverview = t.Resolve(out.FindMatchOverview)
 	fill(&out.Occurrence, def.Occurrence)
+	out.WordHighlight = t.Resolve(out.WordHighlight)
+	out.WordHighlightOverview = t.Resolve(out.WordHighlightOverview)
+	out.ScrollbarEdge = t.Resolve(out.ScrollbarEdge)
 	fill(&out.IndentGuide, def.IndentGuide)
 	fill(&out.ActiveIndentGuide, def.ActiveIndentGuide)
 	fill(&out.WrapGuide, def.WrapGuide)
@@ -220,6 +238,11 @@ func (ct *Theme) resolve(t *ui.Theme) *Theme {
 	fill(&out.Added, def.Added)
 	fill(&out.Deleted, def.Deleted)
 	fill(&out.Modified, def.Modified)
+	out.AddedLine = t.Resolve(out.AddedLine)
+	out.DeletedLine = t.Resolve(out.DeletedLine)
+	out.AddedWord = t.Resolve(out.AddedWord)
+	out.DeletedWord = t.Resolve(out.DeletedWord)
+	out.DiffFiller = t.Resolve(out.DiffFiller)
 	for k := range out.Tokens {
 		fill(&out.Tokens[k].Color, def.Tokens[k].Color)
 	}
@@ -310,12 +333,25 @@ func (ct *Theme) diff(dark bool) diffColors {
 		wsLine, wsGutter, wsWord = 0.08, 0.06, 0.2
 	}
 	bg := ct.baseBackground()
-	return diffColors{
+	dc := diffColors{
 		addedLine: ct.tint(mixLab(bg, ct.Added, line)), deletedLine: ct.tint(mixLab(bg, ct.Deleted, line)),
 		addedGutter: ct.tint(mixLab(bg, ct.Added, gutter)), deletedGutter: ct.tint(mixLab(bg, ct.Deleted, gutter)),
 		addedWord: ct.Added.Alpha(word), deletedWord: ct.Deleted.Alpha(word),
 		whitespaceLine: ct.tint(mixLab(bg, ct.Modified, wsLine)), whitespaceGutter: ct.tint(mixLab(bg, ct.Modified, wsGutter)),
 		whitespaceWord: ct.Modified.Alpha(wsWord),
-		added: ct.Added, deleted: ct.Deleted, modified: ct.Modified,
+		added:          ct.Added, deleted: ct.Deleted, modified: ct.Modified,
 	}
+	if ct.AddedLine.A > 0 {
+		dc.addedLine = ct.AddedLine
+	}
+	if ct.DeletedLine.A > 0 {
+		dc.deletedLine = ct.DeletedLine
+	}
+	if ct.AddedWord.A > 0 {
+		dc.addedWord = ct.AddedWord
+	}
+	if ct.DeletedWord.A > 0 {
+		dc.deletedWord = ct.DeletedWord
+	}
+	return dc
 }

@@ -64,6 +64,20 @@ type State struct {
 	// negative value removes the space. It moves the text, not the line
 	// numbers or other gutter marks.
 	GutterPadding float32
+	// GutterNumbersWidth, when positive, sets the width of the line
+	// number column in DIPs instead of sizing it from the digits; with
+	// GutterLeading, GutterOldNumbersWidth and GutterDecorations it
+	// fixes the gutter's layout to those exact widths.
+	GutterNumbersWidth float32
+	// GutterLeading is the width left of the line numbers, such as a
+	// glyph margin. Zero uses none.
+	GutterLeading float32
+	// GutterOldNumbersWidth, when positive, reserves a column left of
+	// the line numbers for the old side's numbers in a unified diff.
+	GutterOldNumbersWidth float32
+	// GutterDecorations, when positive, sets the width right of the line
+	// numbers for folded markers and diff signs.
+	GutterDecorations float32
 	// ReadOnly makes the text selectable and copyable, not editable.
 	ReadOnly bool
 	// Whitespace says where spaces and tabs show as dots and arrows:
@@ -253,6 +267,41 @@ type State struct {
 	// off: there they compose in the text still.
 	NoInputMethod bool
 
+	// FindBarDockTop docks the find bar flush with the top edge of the
+	// editor instead of leaving a top margin.
+	FindBarDockTop bool
+	// AlwaysOverviewMarks draws overview ruler marks (find matches,
+	// diagnostics, changes, and scroll marks) along the vertical scroll bar
+	// track even when the buffer fits without scrolling.
+	AlwaysOverviewMarks bool
+	// CompletionPopoverFlush places the completion popover flush below the
+	// caret line without the default 2 DIP gap.
+	CompletionPopoverFlush bool
+	// CompletionAtCaret anchors the completion popover at the caret
+	// instead of the start of the word being completed.
+	CompletionAtCaret bool
+	// FindFieldDimsSelection draws selections in the inactive color while
+	// the find bar's query or replacement field has the keyboard focus.
+	FindFieldDimsSelection bool
+	// FindReplaceFocusesReplace focuses the replacement field when Find
+	// Replace opens with a selection seeding the query, as Monaco does.
+	FindReplaceFocusesReplace bool
+	// FindMatchAboveSelection paints find match highlights over the
+	// selection, as Monaco does.
+	FindMatchAboveSelection bool
+	// FindMatchSquare paints find match highlights with square corners.
+	FindMatchSquare bool
+	// NoCaretFind opens the find bar without the word at the caret: only a
+	// selection seeds its query.
+	NoCaretFind bool
+	// HighlightWordAtCaret highlights the word at the caret, and its
+	// occurrences in view, as Monaco's wordHighlighter does.
+	HighlightWordAtCaret bool
+	// FindMatchMarkX and FindMatchMarkWidth place the matches' marks on
+	// the vertical scroll bar; zero uses the default of 3 and 4 DIPs.
+	FindMatchMarkX     float32
+	FindMatchMarkWidth float32
+
 	// RenderFindBar, RenderGoToLine, RenderCompletions and RenderHover
 	// build the editor's find bar, go to line bar, completions and hovers
 	// in place of its own (DefaultFindBar, DefaultGoToLine,
@@ -393,6 +442,12 @@ func (st *State) options() options {
 		onGutterClick: st.OnGutterClick, markColumn: st.GutterMarkColumn, markHint: st.GutterMarkHint, onMarkClick: st.OnGutterMarkClick, contextMenu: st.ContextMenu, onInput: st.OnInput, noInputMethod: st.NoInputMethod, minDigits: gutterDigits(st.GutterDigits), gutterPad: st.GutterPadding,
 		renderFindBar: st.RenderFindBar, renderGoToLine: st.RenderGoToLine,
 		renderCompletions: st.RenderCompletions, renderHover: st.RenderHover,
+		findBarDockTop: st.FindBarDockTop, alwaysOverviewMarks: st.AlwaysOverviewMarks,
+		completionPopoverFlush: st.CompletionPopoverFlush, completionAtCaret: st.CompletionAtCaret,
+		findFieldDimsSelection: st.FindFieldDimsSelection, findReplaceFocusesReplace: st.FindReplaceFocusesReplace, findMatchAboveSelection: st.FindMatchAboveSelection, findMatchSquare: st.FindMatchSquare, findMatchMarkX: st.FindMatchMarkX, findMatchMarkWidth: st.FindMatchMarkWidth,
+		noCaretFind: st.NoCaretFind, highlightWordAtCaret: st.HighlightWordAtCaret,
+		gutterNumbers: st.GutterNumbersWidth, gutterLeading: st.GutterLeading,
+		gutterOldNumbers: st.GutterOldNumbersWidth, gutterDecorations: st.GutterDecorations,
 	}
 }
 

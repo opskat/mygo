@@ -47,6 +47,9 @@ type Completion struct {
 	Documentation string
 	// FilterText is matched instead of Label when set.
 	FilterText string
+	// SortText orders the completions by the string when set, ascending,
+	// before the fuzzy score; empty keeps the score order.
+	SortText string
 }
 
 // CompletionKind is what a completion is, which its icon shows.
@@ -63,6 +66,7 @@ const (
 	CompletionModule
 	CompletionConstant
 	CompletionSnippet
+	CompletionOperator
 )
 
 // HoverRequest asks what to show for the text at Offset under the
@@ -277,7 +281,15 @@ func (cc *completions) filter(prefix string) {
 	for i := range idx {
 		idx[i] = i
 	}
-	sort.SliceStable(idx, func(a, b int) bool { return cc.scores[idx[a]] > cc.scores[idx[b]] })
+	sort.SliceStable(idx, func(a, b int) bool {
+		sa, sb := cc.items[cc.filtered[idx[a]]].SortText, cc.items[cc.filtered[idx[b]]].SortText
+		if sa != "" || sb != "" {
+			if sa != sb {
+				return sa < sb
+			}
+		}
+		return cc.scores[idx[a]] > cc.scores[idx[b]]
+	})
 	filtered := make([]int, len(idx))
 	scores := make([]int, len(idx))
 	for i, j := range idx {

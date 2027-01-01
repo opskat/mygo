@@ -253,3 +253,20 @@ func TestCompletionRangeClamping(t *testing.T) {
 	ct.key(0, ui.KeyTab)
 	ct.want("abcxy|d")
 }
+
+func TestCompletionTriggersOnLanguageWordChar(t *testing.T) {
+	var requests []CompletionRequest
+	ct := newEditorTest(t, "javascript", `{|}`)
+	ct.st.OnCompletion = func(req CompletionRequest) {
+		requests = append(requests, req)
+	}
+	ct.st.Refresh()
+	ct.tt.Frame()
+	ct.typ("$")
+	if len(requests) == 0 {
+		t.Fatal("expected completion request when typing language WordChar '$'")
+	}
+	if requests[len(requests)-1].Prefix != "$" {
+		t.Fatalf("prefix = %q, want %q", requests[len(requests)-1].Prefix, "$")
+	}
+}

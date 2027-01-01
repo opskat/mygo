@@ -19,17 +19,18 @@ type frame struct {
 	matches     []diffRange
 	current     diffRange
 	// texts are the app's text backgrounds in the lines in view.
-	texts       []TextBackground
-	occurrence  string
-	brackets    [2]Range
-	bracketsOK  bool
-	caretsOn    bool
-	activeLines map[int]bool
-	primaryLine int
-	activeGuide struct{ level, from, to int }
-	colors      runColors
-	rects       []ui.Rect
-	selRects    []ui.Rect
+	texts          []TextBackground
+	occurrence     string
+	wordOccurrence bool
+	brackets       [2]Range
+	bracketsOK     bool
+	caretsOn       bool
+	activeLines    map[int]bool
+	primaryLine    int
+	activeGuide    struct{ level, from, to int }
+	colors         runColors
+	rects          []ui.Rect
+	selRects       []ui.Rect
 }
 
 // layout sets the view's geometry for a frame of size w by h, before
@@ -46,7 +47,7 @@ func (ed *editor) layout(w, h, scale float32) {
 		}
 	}
 	ed.textX = ed.gutterW + pad
-	if ed.o.signs {
+	if ed.o.signs && ed.o.gutterNumbers == 0 {
 		ed.textX += 2 * v.charWidth
 	}
 	ed.viewH, ed.laidW = h, w
@@ -261,7 +262,8 @@ func (ed *editor) paintOverlay(p *ui.Painter, r ui.Rect) {
 	if !ed.o.smoothCaret || !ed.focused || !ed.caretsOn || ed.o.cursorShape == CursorNone {
 		ed.caretGlide = nil
 	}
-	if ed.caretsOn && ed.focused || ed.o.cursorShape == CursorBlock && !ed.focused {
+	findFocused := ed.o.findFieldDimsSelection && (ed.parts.queryFocused || ed.parts.replaceFocused)
+	if !findFocused && (ed.caretsOn && ed.focused || ed.o.cursorShape == CursorBlock && !ed.focused) {
 		text := ui.Rect{X: r.X + ed.gutterW, Y: r.Y, W: r.W - ed.gutterW, H: r.H}
 		p.Clip(text, 0, func() { ed.paintCarets(p, r, text) })
 	}
@@ -337,6 +339,14 @@ func (ed *editor) prepare(f *frame) {
 	if !p.empty() && p.end()-p.start() <= 200 && t.LineOf(p.start()) == t.LineOf(p.end()) {
 		if s := t.Slice(p.start(), p.end()); strings.TrimSpace(s) != "" {
 			f.occurrence = s
+		}
+	} else if p.empty() && ed.o.highlightWordAtCaret && len(ed.sels) == 1 && ed.focused &&
+		!(ed.o.findFieldDimsSelection && (ed.parts.queryFocused || ed.parts.replaceFocused)) {
+		if wa, wz := wordAt(*t, p.head, ed.wordChars()); wz > wa {
+			if s := t.Slice(wa, wz); strings.TrimSpace(s) != "" {
+				f.occurrence = s
+				f.wordOccurrence = true
+			}
 		}
 	}
 	if p.empty() && len(ed.sels) == 1 {
@@ -536,7 +546,7 @@ func (ed *editor) paintLine(p *ui.Painter, r ui.Rect, f *frame, line int, g line
 	if ed.o.decor != nil {
 		st = ed.o.decor.lineStyle(line)
 	}
-	active := f.activeLines[line] && ed.o.activeLine && ed.o.decor == nil
+	active := f.activeLines[line] && ed.o.activeLine
 	lineSelected := false
 	sels := selectionsIn(ed.sels, l.start, l.start+len(l.text))
 	for _, s := range sels {
@@ -585,32 +595,59 @@ func (ed *editor) paintLine(p *ui.Painter, r ui.Rect, f *frame, line int, g line
 		}
 		// Words a diff changed.
 		if ed.o.decor != nil {
-			for _, w := range ed.o.decor.words(line) {
-				da, db := l.dispSpan(w.start, w.end)
-				ed.fillRange(p, f, l, row, ox, y, da, db, st.word(ct, ed), 3)
+			rad := float32(3)
+			if ds, ok := ed.o.decor.(*diffSide); ok && ds.d.SquareWords {
+				rad = 0
+			}
+			ws := ed.o.decor.words(line)
+			if len(ws) == 0 && st.wordBg.A > 0 && ri == 0 {
+				p.Fill(ui.Rect{X: textRect.X, Y: y, W: textRect.W, H: lh}, st.word(ct, ed), rad)
+			} else {
+				for _, w := range ws {
+					da, db := l.dispSpan(w.start, w.end)
+					ed.fillRange(p, f, l, row, ox, y, da, db, st.word(ct, ed), rad)
+				}
 			}
 		}
 		// Matches of the find bar, and occurrences of the selection.
-		for _, m := range f.matches {
-			if m.end < l.start || m.start > l.start+len(l.text) {
-				continue
+		paintMatches := func() {
+			radius := float32(2)
+			if ed.o.findMatchSquare {
+				radius = 0
 			}
-			c := ct.Match
-			if m == f.current {
-				c = ct.CurrentMatch
+			for _, m := range f.matches {
+				if m.end < l.start || m.start > l.start+len(l.text) {
+					continue
+				}
+				c := ct.Match
+				if m == f.current {
+					c = ct.CurrentMatch
+				}
+				a, b := max(m.start-l.start, 0), min(m.end-l.start, len(l.text))
+				da, db := l.dispSpan(a, b)
+				ed.fillRange(p, f, l, row, ox, y, da, db, c, radius)
 			}
-			a, b := max(m.start-l.start, 0), min(m.end-l.start, len(l.text))
-			da, db := l.dispSpan(a, b)
-			ed.fillRange(p, f, l, row, ox, y, da, db, c, 2)
 		}
-		if f.occurrence != "" {
+		if !ed.o.findMatchAboveSelection {
+			paintMatches()
+		}
+		findFocused := ed.o.findFieldDimsSelection && (ed.parts.queryFocused || ed.parts.replaceFocused)
+		if f.occurrence != "" && !findFocused {
+			occCol, occRad := ct.Occurrence, float32(2)
+			if f.wordOccurrence && ct.WordHighlight.A > 0 {
+				occCol, occRad = ct.WordHighlight, 0
+			}
 			nextOccurrence = l.occurrences(f.occurrence, nextOccurrence, row, func(a, b int) {
-				ed.fillRange(p, f, l, row, ox, y, a, b, ct.Occurrence, 2)
+				ed.fillRange(p, f, l, row, ox, y, a, b, occCol, occRad)
 			})
 		}
 		// The selections, with the convex corners of each rounded.
 		selColor := ct.Selection
-		if !ed.focused {
+		inactive := !ed.focused
+		if ed.o.findFieldDimsSelection && (ed.parts.queryFocused || ed.parts.replaceFocused) {
+			inactive = true
+		}
+		if inactive {
 			selColor = ct.InactiveSelection
 		}
 		for _, s := range sels {
@@ -651,6 +688,9 @@ func (ed *editor) paintLine(p *ui.Painter, r ui.Rect, f *frame, line int, g line
 				p.FillRadii(ui.Rect{X: ox + rc.X, Y: y, W: rc.W, H: lh}, radii, selColor)
 			}
 		}
+		if ed.o.findMatchAboveSelection {
+			paintMatches()
+		}
 		// Brackets around the caret.
 		if f.bracketsOK {
 			for _, b := range f.brackets {
@@ -665,11 +705,6 @@ func (ed *editor) paintLine(p *ui.Painter, r ui.Rect, f *frame, line int, g line
 		}
 		if ri == 0 && ed.o.indentGuides && v.align == style.Start {
 			ed.paintGuides(p, f, line, ox, y, len(l.rows))
-		}
-		if ri == 0 && ed.o.signs && st.sign != "" {
-			if ds, ok := ed.o.decor.(*diffSide); ok {
-				ds.paintSign(p, ed, st.sign, r.X+ed.textX-v.charWidth*1.5, y, st.number)
-			}
 		}
 		// The word Cmd+click goes from, as a link.
 		var link func(int, style.Color) style.Color
@@ -1216,16 +1251,20 @@ func (ed *editor) paintGutterLine(p *ui.Painter, r ui.Rect, f *frame, line int, 
 	rowsH := float32(g.below - g.rows)
 	gutter := ui.Rect{X: r.X, Y: y, W: ed.gutterW, H: rowsH}
 	p.Clip(gutter, 0, func() {
-		active := f.activeLines[line] && ed.o.decor == nil
+		active := f.activeLines[line] && (ed.o.decor == nil || ed.o.activeLine)
 		if active && ct.ActiveLineGutter.A > 0 {
 			ed.fillGutter(p, gutter, ct.ActiveLineGutter)
 		}
 		numRight := r.X + ed.gutterW - 4 - v.charWidth*0.5
-		if ed.o.folding && ed.o.decor == nil {
-			numRight -= lh * 0.8
-		}
-		if ed.gitDiff != nil || ed.o.changeColumn {
-			numRight -= 6
+		if ed.o.gutterNumbers > 0 {
+			numRight = r.X + ed.o.gutterOldNumbers + ed.o.gutterLeading + ed.o.gutterNumbers
+		} else {
+			if ed.o.folding && ed.o.decor == nil {
+				numRight -= lh * 0.8
+			}
+			if ed.gitDiff != nil || ed.o.changeColumn {
+				numRight -= 6
+			}
 		}
 		var cc runColors
 		// A styled line's number, mark and fold marker stand on the
@@ -1245,6 +1284,22 @@ func (ed *editor) paintGutterLine(p *ui.Painter, r ui.Rect, f *frame, line int, 
 			// The lines across a change the side lacks go over its gutter
 			// too.
 			paintEdges(p, &st, r.X, ed.gutterW, y, rowsH, true, true)
+		}
+		if ed.o.signs {
+			if ds, ok := ed.o.decor.(*diffSide); ok {
+				st := ds.lineStyle(line)
+				if st.sign != "" {
+					signCol := st.number
+					if signCol.A == 0 {
+						signCol = ct.Text
+					}
+					signX := r.X + ed.textX - v.charWidth*1.5
+					if ed.o.gutterNumbers > 0 {
+						signX = r.X + ed.o.gutterOldNumbers + ed.o.gutterLeading + ed.o.gutterNumbers
+					}
+					ds.paintSign(p, ed, st.sign, signX, ny, signCol)
+				}
+			}
 		}
 		if numbersOn {
 			n := line + 1
@@ -1266,6 +1321,16 @@ func (ed *editor) paintGutterLine(p *ui.Painter, r ui.Rect, f *frame, line int, 
 					col = st.number
 				}
 				v.paintRow(p, &lineLayout{disp: s}, &row, numRight-lay.Width, ny, -1e9, 2e9, &cc, func(int, style.Color) style.Color { return col })
+				if ed.o.gutterOldNumbers > 0 {
+					if ds, ok := ed.o.decor.(*diffSide); ok && ds.unified && !ds.old {
+						if old, ok := ds.d.model.oldLineOf(line); ok {
+							s2 := strconv.Itoa(old + 1)
+							lay2 := v.shaped.get(s2, v.style)
+							row2 := rowLayout{pieces: []rowPiece{{to: len(s2), l: lay2, ascii: true, width: lay2.Width}}, to: len(s2)}
+							v.paintRow(p, &lineLayout{disp: s2}, &row2, r.X+ed.o.gutterOldNumbers-lay2.Width, ny, -1e9, 2e9, &cc, func(int, style.Color) style.Color { return col })
+						}
+					}
+				}
 			}
 		}
 		markX := r.X + ed.markLeft()
@@ -1386,14 +1451,21 @@ func (ed *editor) paintScrollbars(p *ui.Painter, r ui.Rect) {
 	// when kept (KeepScrollbars), looking the same; the marks of changes,
 	// matches and diagnostics always. NoScrollbarCarets draws no carets'.
 	shown := ed.barsHovered() || ed.scrollbar.active || ed.barsStay(p.Preferences())
-	if vertical {
+	if ct.ScrollbarEdge.A > 0 && !ed.o.noScrollbar && !ed.o.fitContent && !ed.o.hideScrollbars && ed.barWidth() > 0 {
+		w := ed.barWidth()
+		p.Fill(ui.Rect{X: r.X + r.W - w, Y: r.Y, W: 0.5, H: r.H}, ct.ScrollbarEdge, 0)
+	}
+	showOverview := vertical || (ed.o.alwaysOverviewMarks && !ed.o.noScrollbar && !ed.o.fitContent && !ed.o.hideScrollbars)
+	if showOverview {
 		width := ed.barWidth()
 		x := r.X + r.W - width
 		bar := ed.barIn(r, false)
 		// The track goes under the marks of changes, matches and
 		// diagnostics, and the thumb over them.
-		paintTrack(p, bar)
-		span := bar.Content
+		if vertical {
+			paintTrack(p, bar)
+		}
+		span := max(bar.Content, bar.Box.H)
 		mark := func(y float64, h float32, x0, w float32, c style.Color) {
 			yy := float32(y/float64(span)) * bar.Box.H
 			hh := min(max(h/span*bar.Box.H, 2), bar.Box.H)
@@ -1407,7 +1479,7 @@ func (ed *editor) paintScrollbars(p *ui.Painter, r ui.Rect) {
 		h := &v.heights
 		// Changes against the base, or of the whole diff, on the left.
 		ds, isDiff := ed.o.decor.(*diffSide)
-		if isDiff {
+		if isDiff && !ds.d.NoScrollMarks {
 			ds.d.paintDiffScrollMarks(ct, func(top, bottom float64, c style.Color) {
 				mark(top, float32(bottom-top), 0, 3, c)
 			})
@@ -1426,18 +1498,37 @@ func (ed *editor) paintScrollbars(p *ui.Painter, r ui.Rect) {
 		}
 		// Matches in the middle.
 		if ed.find.open {
+			matchCol := ct.CurrentMatch
+			if ct.FindMatchOverview.A > 0 {
+				matchCol = ct.FindMatchOverview
+			}
 			last := float32(-10)
 			for i, m := range ed.find.matches {
 				if i > 20000 {
 					break
 				}
-				y := h.top(v.text.LineOf(m.start))
+				y := h.geometry(v.text.LineOf(m.start)).rows
 				yy := float32(y / float64(span) * float64(bar.Box.H))
 				if yy-last < 2 {
 					continue
 				}
 				last = yy
-				mark(y, v.lineHeight, 3, 4, ct.CurrentMatch)
+				mx, mw := float32(3), float32(4)
+				if ed.o.findMatchMarkWidth > 0 {
+					mx, mw = ed.o.findMatchMarkX, ed.o.findMatchMarkWidth
+				}
+				mark(y, v.lineHeight, mx, mw, matchCol)
+			}
+		}
+		// Word at the caret: mark its line on the same lane as matches.
+		if ed.o.highlightWordAtCaret && ed.focused && ct.WordHighlightOverview.A > 0 && len(ed.sels) == 1 && ed.primary().empty() {
+			if wa, wz := wordAt(v.text, ed.primary().head, ed.wordChars()); wz > wa {
+				line := v.text.LineOf(wa)
+				mx, mw := float32(3), float32(4)
+				if ed.o.findMatchMarkWidth > 0 {
+					mx, mw = ed.o.findMatchMarkX, ed.o.findMatchMarkWidth
+				}
+				mark(h.geometry(line).rows, v.lineHeight, mx, mw, ct.WordHighlightOverview)
 			}
 		}
 		// App marks and diagnostics on the right, with diagnostics above.
@@ -1457,21 +1548,20 @@ func (ed *editor) paintScrollbars(p *ui.Painter, r ui.Rect) {
 			if i > 2000 {
 				break
 			}
-			mark(h.top(v.text.LineOf(d.Start)), v.lineHeight, width-3, 3, ct.SeverityColor(d.Severity))
-		}
-		if !shown {
-			return
+			mark(h.geometry(v.text.LineOf(d.Start)).rows, v.lineHeight, width-3, 3, ct.SeverityColor(d.Severity))
 		}
 		// Carets.
-		if !ed.o.noScrollbarCarets && len(ed.sels) <= maxScrollbarCarets {
+		if (shown || ed.o.alwaysOverviewMarks) && !ed.o.noScrollbarCarets && len(ed.sels) <= maxScrollbarCarets {
 			for _, s := range ed.sels {
-				mark(h.top(v.text.LineOf(s.head)), 2, 0, width, ct.Text.Alpha(0.5))
+				mark(h.geometry(v.text.LineOf(s.head)).rows, 2, 0, width, ct.Text.Alpha(0.5))
 			}
 		}
-		paintThumb(p, bar, scrollbarState{
-			Hovered:  ed.pointerIn && ed.region == regionVScroll,
-			Dragging: ed.scrollbar.active && !ed.scrollbar.horizontal,
-		})
+		if vertical && shown {
+			paintThumb(p, bar, scrollbarState{
+				Hovered:  ed.pointerIn && ed.region == regionVScroll,
+				Dragging: ed.scrollbar.active && !ed.scrollbar.horizontal,
+			})
+		}
 	}
 	if horizontal && shown {
 		paintThumb(p, ed.barIn(r, true), scrollbarState{

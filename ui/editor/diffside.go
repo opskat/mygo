@@ -80,9 +80,15 @@ func (s *diffSide) lineStyle(line int) lineLook {
 		if s.old {
 			st.bg, st.gutter, st.number = dc.deletedLine, dc.deletedGutter, dc.deleted
 			st.bar, st.stripes, st.sign = dc.deleted, true, "-"
+			if d.Inline != DiffInlineNone {
+				st.wordBg = dc.deletedWord
+			}
 		} else {
 			st.bg, st.gutter, st.number = dc.addedLine, dc.addedGutter, dc.added
 			st.bar, st.sign = dc.added, "+"
+			if d.Inline != DiffInlineNone {
+				st.wordBg = dc.addedWord
+			}
 		}
 		// With connectors, a change of lines on both sides is blue on both,
 		// as the band between them.
@@ -94,6 +100,10 @@ func (s *diffSide) lineStyle(line int) lineLook {
 		}
 		if d.NoBackground {
 			st.bg, st.gutter = style.Color{}, style.Color{}
+		}
+		if d.NoGutterTint {
+			st.gutter = style.Color{}
+			st.number = style.Color{}
 		}
 		// The band between the sides marks a change; the bar would double it.
 		if d.Indicators != DiffBars || d.unaligned() {
@@ -239,11 +249,40 @@ func (s *diffSide) paintBlock(p *ui.Painter, ed *editor, b *block, r ui.Rect, to
 		// a DIP off, or more, millions of DIPs down a file, which would
 		// shake the stripes as the view scrolls.
 		text := ui.Rect{X: r.X + ed.gutterW, Y: r.Y, W: r.W - ed.gutterW, H: r.H}
-		corner := [2]float64{float64(text.X), float64(ed.r.Y) + top + float64(b.height) - ed.scrollY}
 		c := ct.Text.Alpha(0.07)
+		if ct.DiffFiller.A > 0 {
+			c = ct.DiffFiller
+		}
+		if s.d.FillerBands {
+			sc := p.Scale()
+			if sc <= 0 {
+				sc = 1
+			}
+			rows := int(math.Round(float64(text.H) * float64(sc)))
+			p.Clip(text, 0, func() {
+				for j := 0; j < rows; j++ {
+					y := text.Y + float32(j)/sc
+					start := 5.5 - float32(j)/sc
+					start = float32(math.Mod(float64(start), 8))
+					if start < 0 {
+						start += 8
+					}
+					for x0 := start; x0 < text.W; x0 += 8 {
+						w := min(float32(2), text.W-x0)
+						p.Fill(ui.Rect{X: text.X + x0, Y: y, W: w, H: 1 / sc}, c, 0)
+					}
+				}
+			})
+			return
+		}
+		corner := [2]float64{float64(text.X) + float64(s.d.FillerPhase), float64(ed.r.Y) + top + float64(b.height) - ed.scrollY}
+		width := float32(1)
+		if s.d.FillerWidth > 0 {
+			width = s.d.FillerWidth
+		}
 		p.Clip(text, 0, func() {
 			fillerStripes(p.Visible(), corner, func(from, to [2]float32) {
-				p.StrokePolyline([][2]float32{from, to}, 1, c)
+				p.StrokePolyline([][2]float32{from, to}, width, c)
 			})
 		})
 	case blockAnnotation:
@@ -333,6 +372,10 @@ func (s *diffSide) paintDeleted(p *ui.Painter, ed *editor, b *block, r ui.Rect, 
 		if !d.NoBackground {
 			look.bg, look.gutter = dc.deletedLine, dc.deletedGutter
 		}
+		if d.NoGutterTint {
+			look.gutter = style.Color{}
+			look.number = ed.theme.LineNumber
+		}
 		if d.flagged(DiffOld, pl.line) {
 			look = s.flaggedLook(ed, look)
 		}
@@ -353,7 +396,15 @@ func (s *diffSide) paintDeleted(p *ui.Painter, ed *editor, b *block, r ui.Rect, 
 			nr := rowLayout{pieces: []rowPiece{{to: len(num), l: lay, ascii: true, width: lay.Width}}, to: len(num)}
 			var nc runColors
 			col := look.number
-			ed.view.paintRow(p, &lineLayout{disp: num}, &nr, r.X+ed.gutterW-4-ed.view.charWidth*0.5-lay.Width, pl.y, -1e9, 2e9, &nc, func(int, style.Color) style.Color { return col })
+			numRight := r.X + ed.gutterW - 4 - ed.view.charWidth*0.5
+			if ed.o.gutterNumbers > 0 {
+				if ed.o.gutterOldNumbers > 0 {
+					numRight = r.X + ed.o.gutterOldNumbers
+				} else {
+					numRight = r.X + ed.o.gutterOldNumbers + ed.o.gutterLeading + ed.o.gutterNumbers
+				}
+			}
+			ed.view.paintRow(p, &lineLayout{disp: num}, &nr, numRight-lay.Width, pl.y, -1e9, 2e9, &nc, func(int, style.Color) style.Color { return col })
 		}
 		// The old side's marks are the rest of the new side's (sideMarks).
 		ed.paintLineMarks(p, ed.o.outerMarks, pl.line, r.X+ed.markLeft(), pl.y)
@@ -361,17 +412,26 @@ func (s *diffSide) paintDeleted(p *ui.Painter, ed *editor, b *block, r ui.Rect, 
 			ed.paintBar(p, ui.Rect{X: r.X, Y: pl.y, W: 4, H: pl.h}, float64(pl.y-r.Y)+top, look)
 		}
 	}
+	for _, pl := range lines {
+		if d.Indicators == DiffClassic {
+			sign, col := "-", dc.deleted
+			if d.NoGutterTint {
+				col = ed.theme.Text
+			}
+			if d.flagged(DiffOld, pl.line) {
+				sign, col = "!", ed.theme.Warning
+			}
+			signX := r.X + ed.textX - ed.view.charWidth*1.5
+			if ed.o.gutterNumbers > 0 {
+				signX = r.X + ed.o.gutterOldNumbers + ed.o.gutterLeading + ed.o.gutterNumbers
+			}
+			s.paintSign(p, ed, sign, signX, pl.y, col)
+		}
+	}
 	p.Clip(text, 0, func() {
 		for _, pl := range lines {
 			l := pl.l
 			ov.colorsOf(l, &cc)
-			if d.Indicators == DiffClassic {
-				sign, col := "-", dc.deleted
-				if d.flagged(DiffOld, pl.line) {
-					sign, col = "!", ed.theme.Warning
-				}
-				s.paintSign(p, ed, sign, r.X+ed.textX-ed.view.charWidth*1.5, pl.y, col)
-			}
 			for ri := range l.rows {
 				row := &l.rows[ri]
 				ry := pl.y + float32(ri)*lh
@@ -381,11 +441,19 @@ func (s *diffSide) paintDeleted(p *ui.Painter, ed *editor, b *block, r ui.Rect, 
 					continue
 				}
 				if d.Inline != DiffInlineNone {
-					for _, w := range words.oldWords[pl.line] {
-						da, db := l.dispSpan(w.start, w.end)
-						rects = mergeRects(ov.rangeRects(l, row, da, db, rects[:0]))
-						for _, rc := range rects {
-							p.Fill(ui.Rect{X: ox + rc.X, Y: ry, W: rc.W, H: lh}, dc.deletedWord, 3)
+					rad := float32(3)
+					if d.SquareWords {
+						rad = 0
+					}
+					if ws := words.oldWords[pl.line]; len(ws) == 0 {
+						p.Fill(ui.Rect{X: ox, Y: ry, W: r.W - ed.gutterW, H: lh}, dc.deletedWord, rad)
+					} else {
+						for _, w := range ws {
+							da, db := l.dispSpan(w.start, w.end)
+							rects = mergeRects(ov.rangeRects(l, row, da, db, rects[:0]))
+							for _, rc := range rects {
+								p.Fill(ui.Rect{X: ox + rc.X, Y: ry, W: rc.W, H: lh}, dc.deletedWord, rad)
+							}
 						}
 					}
 				}
@@ -404,8 +472,18 @@ func (s *diffSide) paintDeleted(p *ui.Painter, ed *editor, b *block, r ui.Rect, 
 	}
 }
 
-// paintSign paints a classic + or - before a line.
+// paintSign paints a classic + or - before a line, or as bars when
+// DiffState.SignBars is set.
 func (s *diffSide) paintSign(p *ui.Painter, ed *editor, sign string, x, y float32, c style.Color) {
+	if s.d.SignBars && (sign == "+" || sign == "-") {
+		col := c.Alpha(0.7)
+		p.Fill(ui.Rect{X: x + 0.78, Y: y + 8.3, W: 8.8, H: 0.7}, col, 0)
+		if sign == "+" {
+			p.Fill(ui.Rect{X: x + 5.0, Y: y + 4.27, W: 0.5, H: 4.03}, col, 0)
+			p.Fill(ui.Rect{X: x + 5.0, Y: y + 9.0, W: 0.5, H: 4.05}, col, 0)
+		}
+		return
+	}
 	v := &ed.view
 	lay := v.shaped.get(sign, v.style)
 	row := rowLayout{pieces: []rowPiece{{to: 1, l: lay, ascii: true, width: lay.Width}}, to: 1}

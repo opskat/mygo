@@ -12,20 +12,21 @@ import (
 
 // diffPrepared is what the blocks and hidden lines were made of.
 type diffPrepared struct {
-	version  uint64
-	expandV  int
-	layout   DiffLayout
-	context  int
-	anns     uint64 // the annotations' sides, lines and heights, hashed
-	wrapsA   uint64
-	wrapsB   uint64
-	lh       float32
-	wrap     bool
-	expAll   bool
-	inline   DiffInline
-	nOld     int
-	nNew     int
-	editable bool // which shows the line after a final newline (shownLines)
+	version      uint64
+	expandV      int
+	layout       DiffLayout
+	context      int
+	anns         uint64 // the annotations' sides, lines and heights, hashed
+	wrapsA       uint64
+	wrapsB       uint64
+	lh           float32
+	wrap         bool
+	expAll       bool
+	inline       DiffInline
+	nOld         int
+	nNew         int
+	editable     bool // which shows the line after a final newline (shownLines)
+	showTrailing bool
 	// unaligned lays the sides out each as high as its own lines.
 	unaligned bool
 }
@@ -57,7 +58,7 @@ func (d *DiffState) prepare() {
 	key := diffPrepared{version: d.model.version, expandV: d.expandV, layout: d.Layout, context: d.context(), anns: annotationsKey(d.Annotations),
 		wrapsA: viewA.heights.wraps.version, wrapsB: viewB.heights.wraps.version, lh: viewB.lineHeight, wrap: d.Wrap,
 		expAll: d.ExpandUnchanged, inline: d.Inline, nOld: viewA.text.LineCount(), nNew: viewB.text.LineCount(), editable: d.editable(),
-		unaligned: d.unaligned()}
+		showTrailing: d.ShowTrailingNewline, unaligned: d.unaligned()}
 	if d.prepared == key {
 		return
 	}
@@ -683,7 +684,7 @@ func (v *view) wrapLineNow(i int, scratch *wrapScratch) {
 func (d *DiffState) shownLines(text rope.Text, old bool) int {
 	n := text.LineCount()
 	switch {
-	case d.editable():
+	case d.editable() || d.ShowTrailingNewline:
 		return n
 	case d.noLines(text, old):
 		return 0

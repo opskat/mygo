@@ -499,7 +499,7 @@ func (ed *editor) afterTyping(t string) {
 		return
 	}
 	r, _ := utf8.DecodeRuneInString(t)
-	if isWordRune(r) || strings.ContainsAny(t, ".:>") {
+	if isWordRune(r) || strings.ContainsRune(ed.wordChars(), r) || strings.ContainsAny(t, ".:>") {
 		ed.requestCompletions(false)
 	} else {
 		ed.complete.close()
