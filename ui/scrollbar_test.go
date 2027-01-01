@@ -309,11 +309,11 @@ func TestScrollbarsHidden(t *testing.T) {
 	}
 }
 
-// KeepScrollbars shows a container's bars with the pointer away, looking
-// as they do on hover, and a kept thumb drags as a hovered one does.
+// KeepScrollbars shows a container's bars with the pointer away, colored as
+// at rest until it is over one, and a kept thumb drags as a hovered one does.
 func TestKeepScrollbars(t *testing.T) {
 	for _, scale := range []float32{1, 2} {
-		tt, sc := scrollerTester(ScrollbarStyle{Thumb: style.RGB(240, 20, 30)}, func(sc Element) { sc.KeepScrollbars(true) })
+		tt, sc := scrollerTester(ScrollbarStyle{Thumb: style.RGB(240, 20, 30), Hover: style.RGB(20, 30, 240)}, func(sc Element) { sc.KeepScrollbars(true) })
 		tt.SetScale(scale)
 		tt.MoveTo(Point{120, 120})
 		away := tt.Image()
@@ -323,6 +323,10 @@ func TestKeepScrollbars(t *testing.T) {
 		}
 		if c := pixelAt(away, 140, 94, 20); c != (color.RGBA{240, 20, 30, 255}) {
 			t.Errorf("scale %v: the kept thumb paints %v", scale, c)
+		}
+		tt.MoveTo(Point{94, 20})
+		if c := pixelAt(tt.Image(), 140, 94, 20); c != (color.RGBA{20, 30, 240, 255}) {
+			t.Errorf("scale %v: under the pointer the kept thumb paints %v", scale, c)
 		}
 		tt.MoveTo(Point{120, 120})
 		g := tt.e.barGeometry(sc.node(), tt.e.absRect(sc.node()))

@@ -465,8 +465,9 @@ func (el Element) ScrollbarAxes(horizontal, vertical bool) Element {
 // its content overflows it, with the pointer over it or not, rather than
 // only while it is hovered or a bar is dragged: a view whose place in its
 // content matters, as a long diff filling a window, shows how far along it
-// is. The bars look and take presses as they do on hover; Scrollbars and
-// ScrollbarAxes still hide them.
+// is. The bars take presses as they do on hover, and are colored as at rest
+// until the pointer is over them; Scrollbars and ScrollbarAxes still hide
+// them.
 func (el Element) KeepScrollbars(keep bool) Element {
 	if id := el.node(); id != 0 {
 		el.c.e.barsOf(id).keep = keep
@@ -707,22 +708,20 @@ func (p *Painter) scrollbars(id nodeID, box Rect, xe *nodeExt, alpha float32) {
 			p.Fill(g.hTrack, st.Track, 0)
 		}
 	}
-	// Hover colors the bar the pointer is over, and both while kept, as
-	// they show as on hover.
-	keep := xe.scroll.bars != nil && xe.scroll.bars.keep
+	// Hover colors the bar the pointer is over.
 	d := e.barDrag
 	dragV, dragH := d.id == id && !d.horizontal, d.id == id && d.horizontal
 	vc, hc := st.Thumb, st.Thumb
 	switch {
 	case dragV:
 		vc = st.Active
-	case keep || e.barOver == id && e.barOverAxis == 1:
+	case e.barOver == id && e.barOverAxis == 1:
 		vc = st.Hover
 	}
 	switch {
 	case dragH:
 		hc = st.Active
-	case keep || e.barOver == id && e.barOverAxis == 2:
+	case e.barOver == id && e.barOverAxis == 2:
 		hc = st.Hover
 	}
 	grow := st.ThumbWidth+2 <= st.TrackWidth
