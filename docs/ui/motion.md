@@ -541,6 +541,10 @@ What `fn` sets shows in the next frame, and a signal set to the value it
 has asks for none. `AfterFrame` asks for no frames itself: a window at
 rest runs nothing. To follow an element's size alone, read `el.Size()`.
 
+`ui.NextFrame(fn)` runs `fn` once, after the next frame, which it asks for:
+for what follows a change once it is laid out, such as scrolling to the end
+of a text that grew.
+
 ## Less motion, out-of-sight windows and testing
 
 When the desktop asks for less motion (`c.Preferences().ReduceMotion`),

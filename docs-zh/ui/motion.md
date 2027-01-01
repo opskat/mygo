@@ -331,6 +331,8 @@ ui.Overlay(func() {
 
 `fn` 设置的内容在下一帧中显示，把信号设为它已有的值则不请求帧。`AfterFrame` 自己不请求帧：静止的窗口什么也不运行。只需跟随元素的大小时，读取 `el.Size()`。
 
+`ui.NextFrame(fn)` 在下一帧之后运行 `fn` 一次，并请求这一帧：用于改动布局之后才能做的事，例如文本变长后滚动到末尾。
+
 ## 减少动效、不可见的窗口和测试
 
 桌面要求减少动效时（`c.Preferences().ReduceMotion`），移动东西的属性（`Pose`、`Position`、`Size`）立即跳到目标，而 `Colors`、`Opacity`、`Radius`、`Shadow` 和文本交叉淡化仍会平滑过渡。

@@ -126,3 +126,30 @@ func TestAfterFrameChangesHooks(t *testing.T) {
 		t.Errorf("gone %v, ran %d times since, the one made ran %d times", gone, late, made)
 	}
 }
+
+// NextFrame runs once after a frame it asks for, from a handler too.
+func TestNextFrame(t *testing.T) {
+	runs := 0
+	var width float32
+	tt := NewTester(func() {
+		box := Box().Label("box").Style(style.Width(10), style.Height(10))
+		box.OnClick(func() {
+			NextFrame(func() {
+				runs++
+				width = box.Bounds().W
+			})
+		})
+	}, 200, 100)
+	tt.Frame()
+	for n := 1; n <= 2; n++ {
+		if err := tt.Click("box"); err != nil {
+			t.Fatal(err)
+		}
+		for range 3 {
+			tt.Frame()
+		}
+		if runs != n || width != 10 {
+			t.Errorf("after click %d it ran %d times, width %v", n, runs, width)
+		}
+	}
+}
