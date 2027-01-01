@@ -111,6 +111,9 @@ func (e *coreText) wrapKept(kept *keptTypesetter, text []rune, style Style, widt
 			end = i
 		}
 		if end == start || end < n && !plain {
+			if style.WebMetrics {
+				return nil // WebKit's breaks are not Core Text's
+			}
 			// The first word does not fit, or the next may break inside.
 			count := max(ct.suggestLineBreak(kept.typesetter, start, limit), 1)
 			line := ct.typesetterCreateLine(kept.typesetter, cfRange{start, count})
@@ -137,7 +140,7 @@ func (e *coreText) wrapKept(kept *keptTypesetter, text []rune, style Style, widt
 	f.lines++
 	if f.checked < wrapCheckedFirst || f.lines%wrapCheckedEvery == 0 {
 		e.index = runeIndex(e.index, n)
-		shaped := e.typesetLines(kept.typesetter, 0, n, width, nil, false, false, e.index, text, style.Italic, false)
+		shaped := e.typesetLines(kept.typesetter, 0, n, width, nil, false, false, e.index, text, style.Italic, style.WebMetrics)
 		if !sameLines(lines, shaped) {
 			f.disagreed = true
 			return shaped

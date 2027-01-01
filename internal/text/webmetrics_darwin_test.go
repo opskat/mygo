@@ -3,7 +3,9 @@
 package text
 
 import (
+	"fmt"
 	"math"
+	"strings"
 	"testing"
 )
 
@@ -251,6 +253,88 @@ func TestWebMetricsSystemFont(t *testing.T) {
 		style := Style{Family: "system-ui", Size: 12, Weight: tc.weight, WebMetrics: true}
 		if got := s.Layout(Params{Text: tc.text, Style: style}).Width; math.Abs(float64(got-tc.want)) > 0.05 {
 			t.Errorf("%q at %d is %.4f wide, want %.4f", tc.text, tc.weight, got, tc.want)
+		}
+	}
+}
+
+// No line starts with a closing mark, though uncompressing one widens the
+// line past the width.
+func TestWebMetricsClosingMarkStartsNoLine(t *testing.T) {
+	s := newSystem()
+	const text = "默认 7 天，允许 1-365 天；用于清理非活动副本和 backup 历史副本。"
+	runes := []rune(text)
+	style := Style{Family: "system-ui", Size: 12, WebMetrics: true}
+	for w := float32(60); w < 400; w += .5 {
+		l := s.Layout(Params{Text: text, Style: style, Width: w})
+		for _, ln := range l.Lines[1:] {
+			if r := runes[ln.Start]; r == '。' || r == '，' || r == '；' {
+				t.Fatalf("at %v a line starts with %c", w, r)
+			}
+		}
+		for _, ln := range l.Lines {
+			if ln.Width > w+.05 {
+				t.Fatalf("at %v a line is %v wide", w, ln.Width)
+			}
+		}
+	}
+}
+
+// Where the lines after the first start in WebKit, at font: 12px system-ui
+// and overflow-wrap: break-word.
+func TestWebMetricsLineBreaks(t *testing.T) {
+	texts := []string{
+		"默认 7 天，允许 1-365 天；用于清理非活动副本和 backup 历史副本。",
+		"内置编辑器始终可用，可设为默认；它只在你按 ⌘S / Ctrl+S 显式保存时写回远端，外部编辑器则是本地副本落盘即写回。",
+		"点击 + 新建对话，或从「历史」中继续（最多 20 条）……再说吧！真的吗？是的。",
+		"The quick brown fox jumps over /usr/local/share/doc/readme.txt and a-very-long-hyphenated-word, then stops.",
+		"为提高安全性，opsctl 需要“一次性”授权；请在 config.yaml 里设置 timeout=30s、retry=3，然后重启。",
+		"错误：dial tcp 10.0.1.11:22: connect: connection refused（连接被拒绝），请检查防火墙/安全组。",
+	}
+	s := newSystem()
+	for _, tc := range []struct {
+		text  int
+		width float32
+		want  string
+	}{
+		{0, 90, "10 20 27 38"},
+		{0, 107.0, "12 22 29"},
+		{0, 166.5, "19 36"},
+		{0, 277.0, "29"},
+		{0, 319.5, "36"},
+		{1, 90, "7 14 22 35 42 49 56"},
+		{1, 107.0, "8 16 27 39 47 55"},
+		{1, 166.5, "13 34 47 59"},
+		{1, 277.0, "25 53"},
+		{1, 319.5, "34 59"},
+		{2, 90, "8 14 21 31 38"},
+		{2, 107.0, "10 18 26 35"},
+		{2, 166.5, "14 30"},
+		{2, 277.0, "26"},
+		{2, 319.5, "31"},
+		{3, 90, "10 20 31 48 63 74 79 90 101"},
+		{3, 107.0, "16 31 50 67 79 96"},
+		{3, 166.5, "26 31 60 79 101"},
+		{3, 277.0, "31 79"},
+		{3, 319.5, "31 79"},
+		{4, 90, "7 18 27 40 43 55 66"},
+		{4, 107.0, "7 19 27 43 55 66"},
+		{4, 166.5, "18 39 55"},
+		{4, 277.0, "27 65"},
+		{4, 319.5, "27"},
+		{5, 90, "12 26 35 46 56 63 70"},
+		{5, 107.0, "12 26 35 46 58 66"},
+		{5, 166.5, "26 53 66"},
+		{5, 277.0, "46"},
+		{5, 319.5, "53"},
+	} {
+		runes := []rune(texts[tc.text])
+		l := s.Layout(Params{Text: texts[tc.text], Style: Style{Family: "system-ui", Size: 12, WebMetrics: true}, Width: tc.width})
+		starts := []int{}
+		for _, ln := range l.Lines[1:] {
+			starts = append(starts, ln.Start)
+		}
+		if got := strings.Trim(fmt.Sprint(starts), "[]"); got != tc.want {
+			t.Errorf("%q at %v: lines start at %s, want %s", string(runes[:12]), tc.width, got, tc.want)
 		}
 	}
 }
