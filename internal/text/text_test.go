@@ -1289,6 +1289,19 @@ func TestEllipsis(t *testing.T) {
 	}
 }
 
+// Browsers leave a space before the ellipsis, which the system drops.
+func TestEllipsisAfterSpace(t *testing.T) {
+	s := Shared()
+	text := "quick brown"
+	width := s.Layout(Params{Text: "quick …", Style: Style{Size: 16}}).Width + 1
+	for web, end := range map[bool]int{false: 5, true: 6} {
+		l := s.Layout(Params{Text: text, Style: Style{Size: 16, WebMetrics: web}, Width: width, MaxLines: 1})
+		if !l.Truncated || l.Lines[0].End != end || l.Lines[0].Width > width {
+			t.Errorf("web %v: cut at %d, %v wide, want %d in %v", web, l.Lines[0].End, l.Lines[0].Width, end, width)
+		}
+	}
+}
+
 func TestEllipsisInlineObjectSpan(t *testing.T) {
 	s := newSystem()
 	text := "aa \uFFFC bbbbbbbbbbbb"

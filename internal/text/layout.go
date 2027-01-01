@@ -64,7 +64,8 @@ type Style struct {
 	tabStop float32
 	// WebMetrics disables Core Text's CJK punctuation compression on macOS
 	// so fullwidth punctuation keeps its nominal glyph and advance, as
-	// WebKit lays it out. Ignored on other platforms.
+	// WebKit lays it out. On every platform, a text cut short keeps the
+	// space before its ellipsis, as browsers do.
 	WebMetrics bool
 }
 
@@ -3147,9 +3148,13 @@ func (s *System) ellipsize(text []rune, spans []Span, start int, p Params, width
 			cut = next
 		}
 	}
-	for cut > 0 && unicode.IsSpace(rest[cut-1]) {
-		cut--
+	// Browsers leave the space before the ellipsis.
+	trim := func() {
+		for !p.Style.WebMetrics && cut > 0 && unicode.IsSpace(rest[cut-1]) {
+			cut--
+		}
 	}
+	trim()
 	shapeCut := func(cut int) shapedLine {
 		t := append(append(s.ellipsized[:0], rest[:cut]...), mark...)
 		s.ellipsized = t
@@ -3198,9 +3203,7 @@ func (s *System) ellipsize(text []rune, spans []Span, start int, p Params, width
 			} else {
 				cut = 0
 			}
-			for cut > 0 && unicode.IsSpace(rest[cut-1]) {
-				cut--
-			}
+			trim()
 			out = shapeCut(cut)
 		}
 	}
