@@ -285,6 +285,11 @@ func (r *autoTableRow) syncCells() {
 			sp = 1
 		}
 		most, least := e.contentWidths(c)
+		// Text that does not wrap has one width in CSS, cut by an ellipsis
+		// or not: only the cell's own bounds take less.
+		if ts := e.textStyleOf(c); ts.noWrap || ts.single {
+			least = most
+		}
 		most = e.clampWFor(c, cs, most, inf)
 		least = e.clampWFor(c, cs, least, inf)
 		if most < least {

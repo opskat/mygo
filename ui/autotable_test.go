@@ -233,3 +233,33 @@ func TestAutoTableMinWidthAndIncrementalCost(t *testing.T) {
 		t.Errorf("scrolling arranged=%d measured=%d, want 0, 0", tt.e.stats.Arranged, tt.e.stats.Measured)
 	}
 }
+
+// A cell that does not wrap keeps its content's width, as a <td> with
+// white-space: nowrap does, when what is in it could be cut.
+func TestAutoTableNoWrapCellKeepsCutContent(t *testing.T) {
+	var box, text, label, cut Element
+	NewTester(func() {
+		label = Text("orders-mysql").Style(style.Position(style.Absolute))
+		AutoTable().Style(style.Width(200)).Children(func() {
+			AutoTableRow().Children(func() {
+				box = Box().Style(style.NoWrap(true), style.Padding(0, 16)).Children(func() {
+					Box().Style(style.MaxWidth(160), style.Overflow(style.Clip)).Children(func() {
+						text = Text("orders-mysql").Style(style.SingleLine(true))
+					})
+				})
+				cut = Text("SHOW PROCESSLIST and more that does not fit").
+					Style(style.Width(style.Fill), style.MaxWidth(0), style.SingleLine(true))
+			})
+		})
+	}, 400, 200)
+	want := label.Bounds().W
+	if got := text.Bounds().W; got < want-0.01 {
+		t.Errorf("text is %.2f wide, want all of its %.2f", got, want)
+	}
+	if got := box.Bounds().W; got > want+33 {
+		t.Errorf("cell is %.2f wide, want %.2f", got, want+32)
+	}
+	if b := cut.Bounds(); b.X+b.W > 200.01 {
+		t.Errorf("the cell that gives way ends at %.2f, past the table", b.X+b.W)
+	}
+}
