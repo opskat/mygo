@@ -338,3 +338,29 @@ func TestWebMetricsLineBreaks(t *testing.T) {
 		}
 	}
 }
+
+// WebKit's widths, measured in a WKWebView on macOS 27 with
+// "font: <weight> <size>px system-ui".
+func TestWebMetricsLargeCJK(t *testing.T) {
+	s := newSystem()
+	for _, tc := range []struct {
+		size   float32
+		weight int
+		text   string
+		want   float64
+	}{
+		{19, 400, "服务巡检报告", 113.016},
+		{20, 400, "服务巡检报告", 118.953},
+		{20, 700, "服务巡检报告", 118.953},
+		{20, 400, "服务Ab", 64.047},
+		{24, 400, "服务巡检报告", 141.906},
+		{30, 800, "服务巡检报告", 177.031},
+		{30, 400, "、。", 59.02},
+		{36, 400, "服务Ab", 114.141},
+	} {
+		got := s.Layout(Params{Text: tc.text, Style: Style{Family: "system-ui", Size: tc.size, Weight: tc.weight, WebMetrics: true}})
+		if math.Abs(float64(got.Width)-tc.want) > 0.05 {
+			t.Errorf("%q at %v/%d: width %.3f, want %.3f", tc.text, tc.size, tc.weight, got.Width, tc.want)
+		}
+	}
+}

@@ -122,6 +122,8 @@ var ct struct {
 	uiFontForLanguage     func(typ uint32, size float64, language uintptr) uintptr
 	fontWithTraits        func(font uintptr, size float64, matrix uintptr, value, mask uint32) uintptr
 	fontWithAttrs         func(font uintptr, size float64, matrix, desc uintptr) uintptr
+	fontCopyCascade       func(font, languages uintptr) uintptr
+	copyLanguages         func() uintptr
 	descriptorWithAttrs   func(attrs uintptr) uintptr
 	descriptorMatching    func(desc, mandatory uintptr) uintptr
 	descriptorAttribute   func(desc, name uintptr) uintptr
@@ -172,6 +174,7 @@ var ct struct {
 	trackingName    uintptr
 	kernName        uintptr
 	cascadeList     uintptr
+	fontName        uintptr
 	languageName    uintptr // kCTLanguageAttributeName, macOS 10.8
 	featureSettings uintptr
 	featureTag      uintptr
@@ -284,6 +287,8 @@ func loadCoreText() error {
 	bind(text, &ct.uiFontForLanguage, "CTFontCreateUIFontForLanguage")
 	bind(text, &ct.fontWithTraits, "CTFontCreateCopyWithSymbolicTraits")
 	bind(text, &ct.fontWithAttrs, "CTFontCreateCopyWithAttributes")
+	bind(text, &ct.fontCopyCascade, "CTFontCopyDefaultCascadeListForLanguages")
+	bind(cf, &ct.copyLanguages, "CFLocaleCopyPreferredLanguages")
 	bind(text, &ct.descriptorWithAttrs, "CTFontDescriptorCreateWithAttributes")
 	bind(text, &ct.descriptorMatching, "CTFontDescriptorCreateMatchingFontDescriptor")
 	bind(text, &ct.descriptorAttribute, "CTFontDescriptorCopyAttribute")
@@ -325,6 +330,7 @@ func loadCoreText() error {
 	ct.trackingName = optional(text, "kCTTrackingAttributeName")
 	ct.kernName = optional(text, "kCTKernAttributeName")
 	ct.cascadeList = optional(text, "kCTFontCascadeListAttribute")
+	ct.fontName = optional(text, "kCTFontNameAttribute")
 	ct.languageName = optional(text, "kCTLanguageAttributeName")
 	ct.featureSettings = optional(text, "kCTFontFeatureSettingsAttribute")
 	ct.featureTag = optional(text, "kCTFontOpenTypeFeatureTag")
@@ -456,6 +462,9 @@ type coreText struct {
 	// oblique maps an upright Font to its synthetic italic variant. Both
 	// are retained by fonts, and have distinct glyph/outline cache keys.
 	oblique map[*Font]*Font
+	// webTwins maps the Fonts Core Text falls back to, under WebMetrics, to
+	// those WebKit has in their place, or to themselves (webFont).
+	webTwins map[*Font]*Font
 	// delegates size the inline objects of the text being laid out.
 	delegates delegates
 	// italic names an attribute that marks the runes of spans whose
@@ -540,6 +549,7 @@ func newCoreText() (*coreText, error) {
 		fonts:       map[uint][]*Font{},
 		native:      map[uintptr]*Font{},
 		oblique:     map[*Font]*Font{},
+		webTwins:    map[*Font]*Font{},
 		attrs:       map[attrsKey]uintptr{},
 		typesetters: map[typesetterKey]*keptTypesetter{},
 		textSeed:    maphash.MakeSeed(),
@@ -1709,11 +1719,17 @@ func (e *coreText) lineMetrics(line uintptr, index []int, n int, text []rune, it
 	if webMetrics && runCount > 0 {
 		trackings = make([]float32, runCount)
 	}
+	var widened float32 // how much webFont's fonts widened the line so far
 	for i := range runCount {
 		run := ct.arrayGetValueAtIndex(runs, i)
 		rr := ct.runGetStringRange(run)
 		attrs := ct.runGetAttributes(run)
-		f := e.runFont(ct.dictionaryGetValue(attrs, ct.fontAttributeName), italic != (ct.dictionaryGetValue(attrs, e.italic) != 0))
+		font := ct.dictionaryGetValue(attrs, ct.fontAttributeName)
+		shaped := font // what Core Text shaped the run in
+		if webMetrics {
+			font = e.webFont(font)
+		}
+		f := e.runFont(font, italic != (ct.dictionaryGetValue(attrs, e.italic) != 0))
 		if webMetrics && ct.trackingName != 0 {
 			if tv := ct.dictionaryGetValue(attrs, ct.trackingName); tv != 0 {
 				var tr float64
@@ -1742,6 +1758,13 @@ func (e *coreText) lineMetrics(line uintptr, index []int, n int, text []rune, it
 					X: float32(positions[j].x), Y: -float32(positions[j].y),
 					Advance: float32(advances[j].w),
 					Cluster: at(indices[j]), RTL: rtl,
+				}
+			}
+			if font != shaped {
+				widened += e.readvance(sr.glyphs, glyphs, shaped, font, widened)
+			} else if widened != 0 {
+				for j := range sr.glyphs {
+					sr.glyphs[j].X += widened
 				}
 			}
 		}
@@ -2480,6 +2503,7 @@ func (e *coreText) forgetFonts() {
 	clear(e.fonts)
 	clear(e.native)
 	clear(e.oblique)
+	clear(e.webTwins)
 	clear(e.bands)
 	clear(e.ascii)
 	clear(e.wrapFonts)
