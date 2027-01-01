@@ -357,14 +357,12 @@ func (e *engine) textStyleOf(id nodeID) textStyle {
 	if lang == "" && e.langs {
 		lang = e.openerLang(id)
 	}
-	if fam == "" || size == 0 {
-		t := e.themeOf(id)
-		if fam == "" {
-			fam = t.Font
-		}
-		if size == 0 {
-			size = t.FontSize
-		}
+	t := e.themeOf(id)
+	if fam == "" {
+		fam = t.Font
+	}
+	if size == 0 {
+		size = t.FontSize
 	}
 	if !colorSet {
 		out.color = style.Palette.Text
@@ -377,9 +375,24 @@ func (e *engine) textStyleOf(id nodeID) textStyle {
 		e.text.UseTabSize()
 	}
 	out.ts = text.Style{Family: fam, Size: size, Weight: int(weight), Italic: italic, LineHeight: lh, LetterSpacing: ls, Lang: lang,
-		Features: features, TabSize: tab, ExactLineHeight: fixed > 0} // whatever fonts its runs fall back to (#2016)
+		Features: features, TabSize: tab, ExactLineHeight: fixed > 0, // whatever fonts its runs fall back to (#2016)
+		WebMetrics: runtime.GOOS == "darwin" && t.TextRendering == WebText}
 	out.lineH = lh
 	return out
+}
+
+// webTextAt reports whether node id uses WebText on macOS.
+func (e *engine) webTextAt(id nodeID) bool {
+	return runtime.GOOS == "darwin" && e.themeOf(id).TextRendering == WebText
+}
+
+// textBoxWidth returns the layout width of a text of measured width w:
+// under WebText on macOS, rounded up to 1/64 DIP as WebKit's LayoutUnit.
+func (e *engine) textBoxWidth(id nodeID, w float32) float32 {
+	if w > 0 && e.webTextAt(id) {
+		return float32(math.Ceil(float64(w)*64) / 64)
+	}
+	return w
 }
 
 // inheritText takes the rarer text properties of s that out has not

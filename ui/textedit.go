@@ -398,6 +398,16 @@ func (ed *textEdit) shown() string {
 	return s
 }
 
+// passwordBullet returns the single-rune mask character for password fields:
+// under WebText on macOS, U+F79A when the primary font provides it (Apple's
+// system UI font, matching WebKit), and U+2022 otherwise.
+func (ed *textEdit) passwordBullet() string {
+	if ed.ts.WebMetrics && ed.e.text.HasGlyph(ed.ts, '\uF79A') {
+		return "\uF79A"
+	}
+	return "•"
+}
+
 // replace puts s in place of the runes from a to b.
 func (ed *textEdit) replace(a, b int, s string) {
 	ed.replaceBytes(ed.byteOf(a), ed.byteOf(b), s)
@@ -534,7 +544,7 @@ func (ed *textEdit) layoutOf(k int) *text.Layout {
 	}
 	if ed.password {
 		// A bullet a rune: the caret's places are the text's.
-		s = strings.Repeat("•", utf8.RuneCountInString(s))
+		s = strings.Repeat(ed.passwordBullet(), utf8.RuneCountInString(s))
 	}
 	p := ed.params(s)
 	if ed.rangeStyle != nil {

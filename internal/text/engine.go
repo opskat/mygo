@@ -85,6 +85,10 @@ type fontUnregisterer interface {
 	unregister(family string) error
 }
 
+type glyphChecker interface {
+	hasGlyph(style Style, r rune) bool
+}
+
 // shapeScratch is room engines take the glyphs, runs and lines shape returns
 // from, which live until the System lays out the next text: a layout
 // copies them into its own lines. Engines embed it.

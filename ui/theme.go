@@ -14,10 +14,12 @@ type TextRendering uint8
 const (
 	// SystemText draws text as the platform's own text stack does.
 	SystemText TextRendering = iota
-	// WebText draws text on macOS as WebKit does for
-	// -webkit-font-smoothing: antialiased: without font smoothing, and
-	// with baselines rounded to the nearest whole device pixel. On other
-	// platforms it has no effect.
+	// WebText draws and measures text on macOS as WebKit does for
+	// -webkit-font-smoothing: antialiased: without font smoothing, with
+	// baselines rounded to the nearest whole device pixel, fullwidth CJK
+	// punctuation advances, WebKit's password dot glyph, and text box
+	// widths rounded up to 1/64 DIP (LayoutUnit). On other platforms it
+	// has no effect.
 	WebText
 )
 

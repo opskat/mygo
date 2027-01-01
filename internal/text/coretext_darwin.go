@@ -142,6 +142,8 @@ var ct struct {
 	dataGetLength         func(data uintptr) int
 	dataGetBytePtr        func(data uintptr) *byte
 	fontGetBoundingRects  func(font uintptr, orientation uint32, glyphs *uint16, rects *cgRect, n int) cgRect
+	fontGetGlyphs         func(font uintptr, chars *uint16, glyphs *uint16, n int) bool
+	fontGetAdvances       func(font uintptr, orientation uint32, glyphs *uint16, advances *cgSize, n int) float64
 	fontDrawGlyphs        func(font uintptr, glyphs *uint16, positions *cgPoint, n int, context uintptr)
 	paragraphStyleCreate  func(settings *ctParagraphStyleSetting, n int) uintptr
 	typesetterCreate      func(str uintptr) uintptr
@@ -289,6 +291,8 @@ func loadCoreText() error {
 	bind(text, &ct.fontGetMatrix, "CTFontGetMatrix")
 	bind(text, &ct.fontGetSymbolicTraits, "CTFontGetSymbolicTraits")
 	bind(text, &ct.fontGetBoundingRects, "CTFontGetBoundingRectsForGlyphs")
+	bind(text, &ct.fontGetGlyphs, "CTFontGetGlyphsForCharacters")
+	bind(text, &ct.fontGetAdvances, "CTFontGetAdvancesForGlyphs")
 	bind(text, &ct.fontDrawGlyphs, "CTFontDrawGlyphs")
 	bind(text, &ct.paragraphStyleCreate, "CTParagraphStyleCreate")
 	bind(text, &ct.suggestLineBreak, "CTTypesetterSuggestLineBreak")
@@ -1046,6 +1050,19 @@ func (e *coreText) font(style Style) *Font {
 	return e.fontOf(f)
 }
 
+func (e *coreText) hasGlyph(style Style, r rune) bool {
+	if r < 0 || r > 0xFFFF {
+		return false
+	}
+	f := e.ctFont(style)
+	if f == 0 {
+		return false
+	}
+	u := uint16(r)
+	var g uint16
+	return ct.fontGetGlyphs(f, &u, &g, 1) && g != 0
+}
+
 // fontOf returns the Font of a CTFont.
 func (e *coreText) fontOf(font uintptr) *Font {
 	if f, ok := e.native[font]; ok {
@@ -1154,7 +1171,7 @@ func (e *coreText) shapeText(text []rune, style Style, spans []Span, width float
 	if width > 0 {
 		breaks, keepWords = e.wordBreaks(text, style, spans, wholeWords)
 	}
-	return e.typesetLines(typesetter, 0, n, width, breaks, wholeWords, keepWords, index, style.Italic)
+	return e.typesetLines(typesetter, 0, n, width, breaks, wholeWords, keepWords, index, text, style.Italic, style.WebMetrics && !hasCJKWidthFeature(style.Features))
 }
 
 // keeps reports whether the typesetter of a text of n UTF-16 units is kept.
@@ -1345,7 +1362,7 @@ func (e *coreText) typesetWindowed(font uintptr, u16 []uint16, index []int, text
 		if breaks != nil {
 			winBreaks = breaks[from:]
 		}
-		winLines := e.typesetLines(typesetter, start-before, boundary-before, width, winBreaks, wholeWords, keepWords, winIndex[:boundary-before+1], style.Italic)
+		winLines := e.typesetLines(typesetter, start-before, boundary-before, width, winBreaks, wholeWords, keepWords, winIndex[:boundary-before+1], text[from:to], style.Italic, style.WebMetrics && !hasCJKWidthFeature(style.Features))
 		ct.release(typesetter)
 		if len(winSpans) > 0 {
 			e.delegates.done()
@@ -1414,7 +1431,7 @@ func (e *coreText) windowEnd(text []rune, index, at []int, start, end int) int {
 // elsewhere than at one of breaks, when given, the line goes back to the
 // last of them in it when keepWords (keepWordsWhole), or carries on to the
 // next of them when wholeWords and there is none to go back to.
-func (e *coreText) typesetLines(typesetter uintptr, start, n int, width float32, breaks []bool, wholeWords, keepWords bool, index []int, italic bool) []shapedLine {
+func (e *coreText) typesetLines(typesetter uintptr, start, n int, width float32, breaks []bool, wholeWords, keepWords bool, index []int, text []rune, italic, webMetrics bool) []shapedLine {
 	var lines []shapedLine
 	mark := len(e.shapeScratch.lines)
 	for start < n {
@@ -1424,34 +1441,93 @@ func (e *coreText) typesetLines(typesetter uintptr, start, n int, width float32,
 			// may round below Core Text's own line width and wrap the
 			// last word; allow a 1/1024 point, as Pango's units do.
 			count = max(ct.suggestLineBreak(typesetter, start, float64(width)+1.0/1024), 1)
-			// Core Text breaks a Korean word, and a word that does not
-			// fit a line: the line ends at the last break before it, or
-			// a whole word carries on to the next break instead.
-			if end := min(start+count, n); breaks != nil && end < n && !breakAt(breaks, index, end) {
-				back := end
-				for keepWords && back > start && !breakAt(breaks, index, back) {
-					back--
-				}
-				switch {
-				case keepWords && back > start:
-					end = back
-				case wholeWords:
-					for end < n && !breakAt(breaks, index, end) {
-						end++
-					}
-				}
-				count = end - start
-			}
+			count = adjustBreak(start, count, n, breaks, wholeWords, keepWords, index)
 		}
+		runMark, glyphMark := len(e.shapeScratch.runs), len(e.shapeScratch.glyphs)
 		line := ct.typesetterCreateLine(typesetter, cfRange{start, count})
 		if line == 0 {
 			break
 		}
-		lines = e.addLine(mark, e.line(line, index, n, italic))
+		sl, expanded := e.lineMetrics(line, index, n, text, italic, webMetrics)
 		ct.release(line)
+		// When uncompressing CJK punctuation widens a wrapped line past
+		// width, ask Core Text for a narrower break so the line stays
+		// within width.
+		if webMetrics && width > 0 && expanded && count > 1 {
+			limit := float32(float64(width) + 1.0/1024)
+			for count > 1 {
+				visW := visibleLineWidth(sl, text)
+				if visW <= limit {
+					break
+				}
+				next := max(ct.suggestLineBreak(typesetter, start, max(float64(width)-float64(visW-width)+1.0/1024, 0.5)), 1)
+				next = adjustBreak(start, next, n, breaks, wholeWords, keepWords, index)
+				if next >= count {
+					next = count - 1
+					for next > 1 && index[start+next] == index[start+next-1] {
+						next--
+					}
+				}
+				if next <= 0 || next >= count {
+					break
+				}
+				count = next
+				e.shapeScratch.runs = e.shapeScratch.runs[:runMark]
+				e.shapeScratch.glyphs = e.shapeScratch.glyphs[:glyphMark]
+				line = ct.typesetterCreateLine(typesetter, cfRange{start, count})
+				if line == 0 {
+					break
+				}
+				sl, _ = e.lineMetrics(line, index, n, text, italic, webMetrics)
+				ct.release(line)
+			}
+		}
+		lines = e.addLine(mark, sl)
 		start += count
 	}
 	return lines
+}
+
+// adjustBreak moves a Core Text line break to a word boundary when breaks
+// constrains it (keepWords or wholeWords).
+func adjustBreak(start, count, n int, breaks []bool, wholeWords, keepWords bool, index []int) int {
+	if end := min(start+count, n); breaks != nil && end < n && !breakAt(breaks, index, end) {
+		back := end
+		for keepWords && back > start && !breakAt(breaks, index, back) {
+			back--
+		}
+		switch {
+		case keepWords && back > start:
+			end = back
+		case wholeWords:
+			for end < n && !breakAt(breaks, index, end) {
+				end++
+			}
+		}
+		return end - start
+	}
+	return count
+}
+
+// visibleLineWidth returns the width of sl excluding trailing whitespace.
+func visibleLineWidth(sl shapedLine, text []rune) float32 {
+	var w float32
+	for _, r := range sl.runs {
+		for _, g := range r.glyphs {
+			w += g.Advance
+		}
+	}
+	for i := len(sl.runs) - 1; i >= 0; i-- {
+		gs := sl.runs[i].glyphs
+		for j := len(gs) - 1; j >= 0; j-- {
+			c := gs[j].Cluster
+			if c < 0 || c >= len(text) || !unicode.IsSpace(text[c]) {
+				return w
+			}
+			w -= gs[j].Advance
+		}
+	}
+	return w
 }
 
 // newTypesetter shapes a text, without its line breaks, into a typesetter the
@@ -1616,16 +1692,34 @@ func (e *coreText) tabStyle(rtl bool, interval float32) uintptr {
 // line reads the runs of a line of a text that italic says is italic,
 // but for the runs styleSpans marked as not the text's.
 func (e *coreText) line(line uintptr, index []int, n int, italic bool) shapedLine {
+	sl, _ := e.lineMetrics(line, index, n, nil, italic, false)
+	return sl
+}
+
+func (e *coreText) lineMetrics(line uintptr, index []int, n int, text []rune, italic, webMetrics bool) (shapedLine, bool) {
 	at := func(i int) int { return index[max(0, min(i, n))] }
 	r := ct.lineGetStringRange(line)
 	sl := shapedLine{start: at(r.location), end: at(r.location + r.length)}
 	runs := ct.lineGetGlyphRuns(line)
 	mark := len(e.shapeScratch.runs)
-	for i := range ct.arrayGetCount(runs) {
+	runCount := ct.arrayGetCount(runs)
+	var trackings []float32
+	if webMetrics && runCount > 0 {
+		trackings = make([]float32, runCount)
+	}
+	for i := range runCount {
 		run := ct.arrayGetValueAtIndex(runs, i)
 		rr := ct.runGetStringRange(run)
 		attrs := ct.runGetAttributes(run)
 		f := e.runFont(ct.dictionaryGetValue(attrs, ct.fontAttributeName), italic != (ct.dictionaryGetValue(attrs, e.italic) != 0))
+		if webMetrics && ct.trackingName != 0 {
+			if tv := ct.dictionaryGetValue(attrs, ct.trackingName); tv != 0 {
+				var tr float64
+				if ct.numberGetValue(tv, cfNumberFloat64Type, unsafe.Pointer(&tr)) {
+					trackings[i] = float32(tr)
+				}
+			}
+		}
 		sr := shapedRun{font: f, start: at(rr.location), end: at(rr.location + rr.length)}
 		if count := ct.runGetGlyphCount(run); count > 0 {
 			e.runIDs = slices.Grow(e.runIDs[:0], count)[:count]
@@ -1652,7 +1746,89 @@ func (e *coreText) line(line uintptr, index []int, n int, italic bool) shapedLin
 		sl.runs = e.addRun(mark, sr)
 	}
 	penAdvances(sl.runs)
-	return sl
+	expanded := false
+	if webMetrics && len(text) > 0 {
+		expanded = uncompressCJKPunct(sl.runs, text, trackings)
+	}
+	return sl, expanded
+}
+
+// uncompressCJKPunct restores fullwidth cmap glyphs and nominal advances for
+// CJK punctuation that Core Text compresses in UI fonts (such as PingFang UI),
+// shifting subsequent glyphs on the line to match WebKit's layout.
+func uncompressCJKPunct(runs []shapedRun, text []rune, trackings []float32) bool {
+	var shift float32
+	expanded := false
+	for ri := range runs {
+		gs := runs[ri].glyphs
+		tr := trackings[ri]
+		for gi := range gs {
+			g := &gs[gi]
+			if shift != 0 {
+				g.X += shift
+			}
+			c := g.Cluster
+			if c < 0 || c >= len(text) {
+				continue
+			}
+			r := text[c]
+			if !isCJKFullwidthPunct(r) {
+				continue
+			}
+			if (gi > 0 && gs[gi-1].Cluster == c) || (gi+1 < len(gs) && gs[gi+1].Cluster == c) {
+				continue
+			}
+			u := uint16(r)
+			var cg uint16
+			if !ct.fontGetGlyphs(g.Font.native, &u, &cg, 1) || cg == 0 {
+				continue
+			}
+			var adv cgSize
+			ct.fontGetAdvances(g.Font.native, ctFontOrientationDefault, &cg, &adv, 1)
+			wantAdv := float32(adv.w) + tr
+			if uint32(cg) == g.ID && math.Abs(float64(g.Advance-wantAdv)) <= 1e-3 {
+				continue
+			}
+			delta := wantAdv - g.Advance
+			g.ID = uint32(cg)
+			g.Advance = wantAdv
+			shift += delta
+			if delta > 1e-3 {
+				expanded = true
+			}
+		}
+	}
+	return expanded
+}
+
+// isCJKFullwidthPunct reports whether r is a fullwidth CJK punctuation mark
+// that Core Text compresses in UI fonts such as PingFang UI.
+func isCJKFullwidthPunct(r rune) bool {
+	switch r {
+	case 0x3001, 0x3002, // 、 。
+		0x3008, 0x3009, 0x300A, 0x300B, 0x300C, 0x300D, 0x300E, 0x300F, // 〈 〉 《 》 「 」 『 』
+		0x3010, 0x3011, 0x3014, 0x3015, 0x3016, 0x3017, 0x3018, 0x3019, // 【 】 〔 〕 〖 〗 〘 〙
+		0x301A, 0x301B, 0x301D, 0x301E, 0x301F, // 〚 〛 〝 〞 〟
+		0xFF01, 0xFF08, 0xFF09, 0xFF0C, 0xFF0E, // ！ （ ） ， ．
+		0xFF1A, 0xFF1B, 0xFF1F, 0xFF3B, 0xFF3D, // ： ； ？ ［ ］
+		0xFF5B, 0xFF5D, 0xFF5F, 0xFF60: // ｛ ｝ ｟ ｠
+		return true
+	}
+	return false
+}
+
+// hasCJKWidthFeature reports whether features explicitly requests a CJK
+// proportional or halfwidth punctuation OpenType feature.
+func hasCJKWidthFeature(features string) bool {
+	if features == "" {
+		return false
+	}
+	for _, tag := range [5]string{"hwid", "pwid", "halt", "palt", "chws"} {
+		if strings.Contains(features, tag) {
+			return true
+		}
+	}
+	return false
 }
 
 // penAdvances gives the room Core Text leaves between letters by their

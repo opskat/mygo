@@ -62,6 +62,10 @@ type Style struct {
 	// tabStop is the distance between tab stops in DIPs that TabSize
 	// makes, which the System sets for engines as it shapes.
 	tabStop float32
+	// WebMetrics disables Core Text's CJK punctuation compression on macOS
+	// so fullwidth punctuation keeps its nominal glyph and advance, as
+	// WebKit lays it out. Ignored on other platforms.
+	WebMetrics bool
 }
 
 func (s Style) weight() int {
@@ -736,10 +740,10 @@ func hashParams(p *Params) uint64 {
 	h = (h ^ (uint64(math.Float32bits(p.Style.Size+0)) | uint64(math.Float32bits(p.Width+0))<<32)) * prime
 	h = (h ^ (uint64(p.Style.Weight) ^ uint64(p.MaxLines)<<16 ^ uint64(p.Align)<<32)) * prime
 	var flags uint64
-	for i, b := range [13]bool{
+	for i, b := range [14]bool{
 		p.Style.Italic, p.NoWrap, p.RTL, p.KeepSpaces, p.NoBreakWords,
 		p.Justify, p.Balance, p.Pretty, p.TruncateMiddle, p.TruncateStart, p.BreakAll,
-		p.TrimStart, p.TrimEnd,
+		p.TrimStart, p.TrimEnd, p.Style.WebMetrics,
 	} {
 		if b {
 			flags |= 1 << i
@@ -1328,6 +1332,17 @@ func (s *System) Language() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.lang
+}
+
+// HasGlyph reports whether the primary font of style has a glyph for r
+// without fallback.
+func (s *System) HasGlyph(style Style, r rune) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if h, ok := s.engine().(glyphChecker); ok {
+		return h.hasGlyph(style, r)
+	}
+	return false
 }
 
 // UseJustify lets layouts justify their lines (Params.Justify), which

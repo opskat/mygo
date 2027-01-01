@@ -59,7 +59,7 @@ func Themed[V ThemeValue](t V) Element {
 		now := e.themeOf(id)
 		if old != now {
 			bits := dirtyPaint
-			if old.Font != now.Font || old.FontSize != now.FontSize {
+			if old.Font != now.Font || old.FontSize != now.FontSize || old.TextRendering != now.TextRendering {
 				bits |= dirtyText | dirtyLayout
 			}
 			if old.Space(1) != now.Space(1) || old.Radius != now.Radius || max(old.ControlHeight, 0) != max(now.ControlHeight, 0) {

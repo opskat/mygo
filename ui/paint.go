@@ -2217,7 +2217,9 @@ func (c *Context) ShapeText(s string, attrs style.Attr, width float32) *TextLayo
 	e := c.e
 	st := e.styles.resolveAttrs(attrs)
 	fam, size := e.shapeFont(st)
-	return e.text.Layout(shapeParams(e.text, s, st, fam, size, width))
+	p := shapeParams(e.text, s, st, fam, size, width)
+	p.Style.WebMetrics = runtime.GOOS == "darwin" && e.theme.TextRendering == WebText
+	return e.text.Layout(p)
 }
 
 // ShapeRichText lays spans out as a RichText of the window shows them,
@@ -2235,7 +2237,9 @@ func (c *Context) ShapeRichTextWith(spans []Span, attrs style.Attr, shape TextSh
 	st := e.styles.resolveAttrs(attrs)
 	fam, size := e.shapeFont(st)
 	shape.trim, shape.edges = st.TextBoxTrim, st.TextBoxEdge
-	return shapeRich(e.text, spans, shapeStyle(st, fam, size), shape)
+	ts := shapeStyle(st, fam, size)
+	ts.WebMetrics = runtime.GOOS == "darwin" && e.theme.TextRendering == WebText
+	return shapeRich(e.text, spans, ts, shape)
 }
 
 // checkScene, with MYGO_CHECK_SCENE=1, verifies after incremental paints

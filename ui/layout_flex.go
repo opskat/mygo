@@ -280,7 +280,8 @@ func (e *engine) fitCutText(c nodeID, w, pad, minW float32) float32 {
 	if !l.Truncated || l.Width <= 0 || l.Width >= iw {
 		return w
 	}
-	tight := max(l.Width+pad, minW)
+	lw := e.textBoxWidth(c, l.Width)
+	tight := max(lw+pad, minW)
 	if tight >= w {
 		return w
 	}
@@ -372,7 +373,7 @@ func (e *engine) measureWidths(id nodeID) (most, least float32) {
 	switch {
 	case n.kind == kindText:
 		e.textReady(id)
-		most = e.shape(id, inf).Width
+		most = e.textBoxWidth(id, e.shape(id, inf).Width)
 		least = e.textLeast(id, most)
 		return most + pad, least + pad
 	case n.flags&flagVirtual != 0:
@@ -611,7 +612,7 @@ func (e *engine) textLeast(id nodeID, most float32) float32 {
 	case ts.single:
 		return 0
 	}
-	return e.textWidest(id)
+	return e.textBoxWidth(id, e.textWidest(id))
 }
 
 // clipsContent reports whether the element of style s scrolls, or clips what is
@@ -2046,7 +2047,7 @@ func (e *engine) tryArrangeSingleText(id nodeID, w, h float32) bool {
 	e.textReady(c)
 	tl := e.shape(c, inf)
 	th := e.layoutHeight(c, tl) + ct + cb
-	tw := tl.Width + cl + cr
+	tw := e.textBoxWidth(c, tl.Width) + cl + cr
 	if tw > iw || th > ih {
 		return false
 	}
