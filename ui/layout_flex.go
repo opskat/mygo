@@ -395,6 +395,16 @@ func (e *engine) measureWidths(id nodeID) (most, least float32) {
 			}
 			return most + pad, least + pad
 		}
+		if w := e.ext[id].widget; w != nil {
+			if bl, ok := w.(boxLayouter); ok {
+				most, least = bl.measureBoxWidths()
+				return most + pad, least + pad
+			}
+			if bp, ok := w.(boxPreparer); ok {
+				most, least = bp.measureBoxWidths()
+				return most + pad, least + pad
+			}
+		}
 	}
 	sx, sy := m.flags&lmScrollX != 0, m.flags&lmScrollY != 0
 	if m.flags&lmGrid != 0 && gridlayout.Layout != nil {
@@ -747,6 +757,16 @@ func (e *engine) contentHeight(id nodeID, s *cstyle, cw float32) float32 {
 	if m := e.measurer(id); m != nil {
 		_, h := m.measureContent(cw, inf)
 		return h
+	}
+	if x := e.ext[id]; x != nil && x.widget != nil {
+		if bl, ok := x.widget.(boxLayouter); ok {
+			return bl.measureBoxHeight(cw)
+		}
+		if bp, ok := x.widget.(boxPreparer); ok {
+			if tw := bp.prepareBox(cw); tw > cw {
+				cw = tw
+			}
+		}
 	}
 	if s.isGrid() && gridlayout.Layout != nil {
 		_, h := e.layoutGrid(id, cw, inf, false)

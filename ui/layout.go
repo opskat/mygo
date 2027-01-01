@@ -285,6 +285,22 @@ type contentFitter interface {
 	fit(iw, ih float32)
 }
 
+// boxLayouter is a widget that measures and lays out its element's
+// children itself, as AutoTableRow does its cells.
+type boxLayouter interface {
+	measureBoxWidths() (most, least float32)
+	measureBoxHeight(cw float32) float32
+	layoutBox(iw, ih, l, t float32) (extentW, extentH float32)
+}
+
+// boxPreparer is a widget that measures its element's intrinsic widths
+// and prepares shared layout state before its children are measured or
+// arranged, as AutoTable computes column widths for its rows.
+type boxPreparer interface {
+	measureBoxWidths() (most, least float32)
+	prepareBox(cw float32) float32
+}
+
 // measurer returns the widget of id that sizes its content, if it has
 // one.
 func (e *engine) measurer(id nodeID) contentMeasurer {
@@ -499,7 +515,28 @@ func (e *engine) arrange(id nodeID, w, h float32) {
 	inlineOver := false
 	hasOutOfFlow := true
 	oofStart := -1
-	if m.flags&lmGrid != 0 && gridlayout.Layout != nil {
+	var bl boxLayouter
+	if x != nil && x.widget != nil {
+		if lyr, ok := x.widget.(boxLayouter); ok {
+			bl = lyr
+		} else if bp, ok := x.widget.(boxPreparer); ok {
+			if tw := bp.prepareBox(iw); tw > iw {
+				iw = tw
+				span = tw
+			}
+		}
+	}
+	if bl != nil {
+		prevWI, prevHI := e.layWIndep, e.layHIndep
+		e.layWIndep, e.layHIndep = false, false
+		extentW, extentH = bl.layoutBox(iw, ih, l, t)
+		e.layWIndep, e.layHIndep = prevWI, prevHI
+		if e.hasFlow {
+			e.updateFlowIndex(id, false, false)
+		}
+		hasOutOfFlow = false
+		needNoteOverflow = true
+	} else if m.flags&lmGrid != 0 && gridlayout.Layout != nil {
 		gw, gh := iw, ih
 		if sx {
 			gw = inf

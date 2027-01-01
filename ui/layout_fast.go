@@ -697,6 +697,16 @@ func (e *engine) contentHeightWithConst(id nodeID, s *cstyle, m *layMeta, cw flo
 		_, icon := meas.(*iconState)
 		return h, icon
 	}
+	if x := e.ext[id]; x != nil && x.widget != nil {
+		if bl, ok := x.widget.(boxLayouter); ok {
+			return bl.measureBoxHeight(cw), false
+		}
+		if bp, ok := x.widget.(boxPreparer); ok {
+			if tw := bp.prepareBox(cw); tw > cw {
+				cw = tw
+			}
+		}
+	}
 	if m.flags&lmGrid != 0 {
 		return e.contentHeight(id, s, cw), false
 	}
