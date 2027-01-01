@@ -9,7 +9,6 @@ import (
 )
 
 func TestViewport(t *testing.T) {
-	loadLib(t)
 	term, err := New(Options{Conn: newPipe()})
 	if err != nil {
 		t.Fatal(err)
@@ -75,7 +74,6 @@ func TestViewport(t *testing.T) {
 }
 
 func TestRowMetrics(t *testing.T) {
-	loadLib(t)
 	term, err := New(Options{Conn: newPipe()})
 	if err != nil {
 		t.Fatal(err)

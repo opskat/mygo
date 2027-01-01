@@ -11,7 +11,6 @@ import (
 // moves, in place of the view's own; DrawText shows the text under a
 // block it paints, and nil gives the cursor back to the view (#3118).
 func TestCursorPainter(t *testing.T) {
-	loadLib(t)
 	th := &Theme{Foreground: style.Hex("#c0c0c0"), Background: style.Hex("#000000"), Cursor: style.Hex("#ff0000")}
 	var calls []CursorPaint
 	painter := func(p *ui.Painter, c CursorPaint) {

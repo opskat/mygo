@@ -1,4 +1,6 @@
-package vt
+//go:build ghostty_oracle
+
+package ghostty
 
 import (
 	"bytes"

@@ -3,7 +3,6 @@ package terminal
 import (
 	"bytes"
 	"encoding/base64"
-	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -69,9 +68,6 @@ type Mirror struct {
 // NewMirror returns a Mirror of the terminal, whose first frame starts the
 // other terminal over. Close frees it.
 func (t *Terminal) NewMirror() (*Mirror, error) {
-	if !vt.Loaded() {
-		return nil, errors.New("terminal: libghostty-vt is not loaded")
-	}
 	m := &Mirror{t: t}
 	t.mu.Lock()
 	t.mirrors = append(t.mirrors, m)

@@ -26,7 +26,6 @@ func viewportText(term *Terminal) (string, vt.Scrollbar, bool) {
 }
 
 func TestPrependHistory(t *testing.T) {
-	loadLib(t)
 	newTerm := func() *Terminal {
 		term, err := New(Options{Conn: newPipe()})
 		if err != nil {
@@ -119,7 +118,6 @@ func (t *Terminal) historyAbove(tb *testing.T, part *Terminal) []byte {
 // rows, once a row, and the rows PrependHistory adds keep the view where it
 // is, out of reach of the top.
 func TestOnNearTop(t *testing.T) {
-	loadLib(t)
 	var asked, locked int
 	var term *Terminal
 	term, err := New(Options{Conn: newPipe(), OnNearTop: func() {
@@ -193,7 +191,6 @@ func TestOnNearTop(t *testing.T) {
 // (OSC 4, 10, 11), and the marks of the shell's prompt (OSC 133), on the
 // rows they marked and on the input the shell goes on with.
 func TestPrependHistoryKeepsState(t *testing.T) {
-	loadLib(t)
 	term, err := New(Options{Conn: newPipe()})
 	if err != nil {
 		t.Fatal(err)
@@ -241,7 +238,6 @@ func TestPrependHistoryKeepsState(t *testing.T) {
 // the cursor's shape and the mouse's format: the terminal is as one shown
 // the whole session.
 func TestPrependHistoryKeepsRows(t *testing.T) {
-	loadLib(t)
 	newTerm := func() *Terminal {
 		term, err := New(Options{Conn: newPipe()})
 		if err != nil {
@@ -290,7 +286,6 @@ func readUnlocked(term *Terminal) (string, vt.TermColors, []vt.RowPrompt) {
 // output, a resize and frames go on meanwhile; what came then lands in it
 // as in the old one, and its effects (a reply, a bell) happen once.
 func TestPrependHistoryOffLock(t *testing.T) {
-	loadLib(t)
 	var bells int
 	conn := newPipe()
 	term, err := New(Options{Conn: conn, OnBell: func() { bells++ }})
@@ -352,7 +347,6 @@ func TestPrependHistoryOffLock(t *testing.T) {
 // fewer than it was given, and OnNearTop is not called again, so that an
 // app does not fetch on every row it scrolls.
 func TestPrependHistoryFull(t *testing.T) {
-	loadLib(t)
 	asked := 0
 	term, err := New(Options{Conn: newPipe(), Scrollback: 1, OnNearTop: func() { asked++ }})
 	if err != nil {
@@ -400,7 +394,6 @@ func TestPrependHistoryFull(t *testing.T) {
 // click before them does not count for one after. Both are kept as places
 // in the emulator that PrependHistory frees.
 func TestPrependHistoryEndsSelecting(t *testing.T) {
-	loadLib(t)
 	var told []SelectionState
 	term, err := New(Options{Conn: newPipe(), OnSelectionChange: func(s SelectionState) { told = append(told, s) }})
 	if err != nil {

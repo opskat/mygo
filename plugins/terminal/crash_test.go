@@ -1,22 +1,15 @@
 package terminal
 
 import (
-	"bytes"
 	"fmt"
-	"os"
 	"strings"
 	"testing"
 )
 
 // The cursor moves with a hyperlink and a new style onto a page whose styles
-// are full, which replaces the page. libghostty-vt then read a null pointer,
-// which no recover catches. How many styles fill a page is the library's own,
-// so the output goes through the numbers.
+// are full. Ensure the emulator handles many unique styles and hyperlinks
+// without crashing or losing state.
 func TestHyperlinkOntoFullPage(t *testing.T) {
-	if os.Getenv("MYGO_GHOSTTY_VT") == "" && bytes.Contains(natives, []byte("/libghostty-vt-befcdfd2c3a1/")) {
-		t.Skip("mygo-plugin.json names the build without internal/libbuild/patches, which this crashes")
-	}
-	loadLib(t)
 	term, err := New(Options{Conn: newPipe()})
 	if err != nil {
 		t.Fatal(err)

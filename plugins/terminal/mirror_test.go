@@ -243,7 +243,6 @@ func lines(from, to int, prefix string) string {
 }
 
 func TestMirrorScrolling(t *testing.T) {
-	loadLib(t)
 	x := newMirrored(t, 20, 6, Options{})
 	x.feed("a few lines", lines(0, 3, "line "))
 	x.feed("past the screen", lines(3, 9, "line "))
@@ -264,7 +263,6 @@ func TestMirrorScrolling(t *testing.T) {
 // The keyboard's modes go to the other terminal as the program sets them,
 // and a pointer shape (OSC 22) does not turn modifyOtherKeys on there.
 func TestMirrorKeyboardModes(t *testing.T) {
-	loadLib(t)
 	x := newMirrored(t, 20, 6, Options{})
 	x.feed("a pointer shape", "\x1b]22;pointer\x1b\\")
 	x.feed("modifyOtherKeys", "\x1b[>4;2m")
@@ -282,7 +280,6 @@ func TestMirrorKeyboardModes(t *testing.T) {
 }
 
 func TestMirrorCursorStyle(t *testing.T) {
-	loadLib(t)
 	src, err := New(Options{Conn: newPipe()})
 	if err != nil {
 		t.Fatal(err)
@@ -320,7 +317,6 @@ func TestMirrorCursorStyle(t *testing.T) {
 // after it took the background (libghostty's formatter wrote them as
 // spaces in the run's style).
 func TestMirrorGaps(t *testing.T) {
-	loadLib(t)
 	x := newMirrored(t, 40, 5, Options{})
 	x.feed("the mascot", "\x1b[38;2;215;119;87m \u2590\x1b[48;2;0;0;0m\u259b\u2588\u2588\u2588\u259b\u2588\x1b[12G\x1b[39m\x1b[49m\x1b[1mClaude\x1b[19GCode\x1b[22m\r\r\n")
 	x.feed("a background, then text further on", "\x1b[44mblue\x1b[0m\x1b[20Gplain\r\n")
@@ -328,7 +324,6 @@ func TestMirrorGaps(t *testing.T) {
 }
 
 func TestMirrorEdits(t *testing.T) {
-	loadLib(t)
 	x := newMirrored(t, 20, 6, Options{})
 	x.feed("fill", lines(0, 10, "l"))
 	x.feed("overwrite a row", "\x1b[2;1Hchanged\x1b[K")
@@ -345,7 +340,6 @@ func TestMirrorEdits(t *testing.T) {
 }
 
 func TestMirrorAltScreen(t *testing.T) {
-	loadLib(t)
 	x := newMirrored(t, 20, 6, Options{})
 	x.feed("history", lines(0, 10, "shell "))
 	x.feed("enter the alternate screen", "\x1b[?1049h\x1b[H\x1b[2Jfull screen\x1b[3;3Hthere")
@@ -357,7 +351,6 @@ func TestMirrorAltScreen(t *testing.T) {
 // A terminal that takes a Mirror's frames from while a full-screen program
 // shows gets the main screen and its scrollback once the program ends.
 func TestMirrorResetInAltScreen(t *testing.T) {
-	loadLib(t)
 	x := newMirrored(t, 20, 5, Options{})
 	x.feed("history", lines(0, 50, "x"))
 	x.feed("a full-screen program", "\x1b[?1049hfull screen")
@@ -374,7 +367,6 @@ func TestMirrorResetInAltScreen(t *testing.T) {
 }
 
 func TestMirrorResize(t *testing.T) {
-	loadLib(t)
 	x := newMirrored(t, 20, 6, Options{})
 	x.feed("history", lines(0, 12, "line "))
 	x.feed("a long line", strings.Repeat("0123456789", 4)+"\r\n$ ")
@@ -388,7 +380,6 @@ func TestMirrorResize(t *testing.T) {
 // the window shows the prompt at the top, and goes on showing what the
 // shell draws there, through resizes.
 func TestMirrorClearScreen(t *testing.T) {
-	loadLib(t)
 	x := newMirrored(t, 20, 6, Options{})
 	x.feed("history", lines(0, 12, "line ")+"~/dev\r\n$ ")
 	if !x.src.ClearScreen() {
@@ -411,7 +402,6 @@ func TestMirrorClearScreen(t *testing.T) {
 }
 
 func TestMirrorScrollbackLimit(t *testing.T) {
-	loadLib(t)
 	x := newMirrored(t, 20, 5, Options{Scrollback: 1})
 	for i := range 40 {
 		x.feed(fmt.Sprintf("burst %d", i), lines(i*100, i*100+60, "x"))
@@ -422,7 +412,6 @@ func TestMirrorScrollbackLimit(t *testing.T) {
 // ones: the other terminal keeps its own, without starting over, whether
 // a frame scrolls a row or more than a screen.
 func TestMirrorScrollbackPruned(t *testing.T) {
-	loadLib(t)
 	x := newMirrored(t, 40, 5, Options{Scrollback: 64 << 10})
 	x.pruned = true
 	drops, n := 0, 0
@@ -469,7 +458,6 @@ func TestMirrorScrollbackPruned(t *testing.T) {
 // it reaches a server: the frames keep the cursor where it is, on its
 // input line, not a row above.
 func TestMirrorClaudeCode(t *testing.T) {
-	loadLib(t)
 	raw, err := os.ReadFile("testdata/claude-code.vt")
 	if err != nil {
 		t.Skip(err)
@@ -487,7 +475,6 @@ func TestMirrorClaudeCode(t *testing.T) {
 // Thousands of random edits, of every kind the mirror follows, each frame
 // checked.
 func TestMirrorRandom(t *testing.T) {
-	loadLib(t)
 	for seed := uint64(1); seed <= 3; seed++ {
 		r := rand.New(rand.NewPCG(seed, 7))
 		x := newMirrored(t, 16, 6, Options{Scrollback: 2})
@@ -523,7 +510,6 @@ func TestMirrorRandom(t *testing.T) {
 // keeps its rows apart once another row takes the place of the one the
 // character went on to: its text is not drawn a column early, on that row.
 func TestMirrorSpacer(t *testing.T) {
-	loadLib(t)
 	x := newMirrored(t, 10, 4, Options{})
 	x.src.Feed([]byte("\x1b[4munderline\u6f22\x1b[0m\r\nnext\x1b[2;1H\x1b[M"))
 	f, _ := x.m.Frame()
@@ -541,7 +527,6 @@ func TestMirrorSpacer(t *testing.T) {
 // those drawn over a prompt, though the other terminal keeps a row's mark
 // as it is cleared. Soft wraps stay soft.
 func TestMirrorPrompts(t *testing.T) {
-	loadLib(t)
 	x := newMirrored(t, 20, 6, Options{})
 	const prompt, input, output = "\x1b]133;A\a", "\x1b]133;B\a", "\x1b]133;C\a"
 	x.feed("output", lines(0, 2, "out "))
@@ -577,7 +562,6 @@ func TestMirrorPrompts(t *testing.T) {
 
 // Random output with a shell's prompts' marks among it.
 func TestMirrorPromptsRandom(t *testing.T) {
-	loadLib(t)
 	for seed := uint64(1); seed <= 3; seed++ {
 		r := rand.New(rand.NewPCG(seed, 133))
 		x := newMirrored(t, 12, 5, Options{Scrollback: 2})
@@ -599,7 +583,6 @@ func TestMirrorPromptsRandom(t *testing.T) {
 // Two windows mirror one terminal: each of them shows it all, though their
 // reads take turns at the terminal.
 func TestMirrorTwoWindows(t *testing.T) {
-	loadLib(t)
 	x := newMirrored(t, 30, 6, Options{})
 	other, err := New(Options{Conn: newPipe()})
 	if err != nil {
@@ -626,7 +609,6 @@ func TestMirrorTwoWindows(t *testing.T) {
 // reads with ClipboardForward to one, and what no frame takes stays
 // bounded.
 func TestMirrorClipboard(t *testing.T) {
-	loadLib(t)
 	src, err := New(Options{Conn: newPipe(), ClipboardRead: ClipboardForward})
 	if err != nil {
 		t.Fatal(err)
@@ -670,7 +652,6 @@ func TestMirrorClipboard(t *testing.T) {
 // History is what shows, down to the cursor, with the cursor under it: a
 // program's interface below the cursor, as an agent's status bar, goes.
 func TestHistory(t *testing.T) {
-	loadLib(t)
 	src, _ := New(Options{Conn: newPipe()})
 	defer src.Close()
 	src.Resize(20, 6)
@@ -720,7 +701,6 @@ func TestHistory(t *testing.T) {
 // An export between an edit and the view's next frame must not take
 // that edit from the view, or show it before a synchronized update ends.
 func TestHistoryKeepsPendingOutput(t *testing.T) {
-	loadLib(t)
 	t.Run("History", func(t *testing.T) { testKeepsPendingOutput(t, (*Terminal).History) })
 	t.Run("Snapshot", func(t *testing.T) { testKeepsPendingOutput(t, (*Terminal).Snapshot) })
 }
@@ -761,7 +741,6 @@ func testKeepsPendingOutput(t *testing.T, export func(*Terminal) []byte) {
 // A Mirror's frames, as History, leave the view what it shows: the rows
 // the terminal marked changed, and the viewport where the user scrolled.
 func TestMirrorKeepsView(t *testing.T) {
-	loadLib(t)
 	term, err := New(Options{Conn: newPipe(), NoBlink: true})
 	if err != nil {
 		t.Fatal(err)
@@ -801,7 +780,6 @@ func TestMirrorKeepsView(t *testing.T) {
 // one goes back to none or X10's whatever is set, so that the modes off
 // come before those on.
 func TestMirrorMouse(t *testing.T) {
-	loadLib(t)
 	for _, c := range []struct{ modes, press, drag string }{
 		{"\x1b[?1002h\x1b[?1006h", "\x1b[<0;3;4M", "\x1b[<32;6;4M"},
 		{"\x1b[?1000h\x1b[?1002h\x1b[?1003h\x1b[?1006h", "\x1b[<35;3;4M\x1b[<0;3;4M", "\x1b[<32;6;4M"},
@@ -850,7 +828,6 @@ func TestMirrorMouse(t *testing.T) {
 // own: a TUI that sets the terminal's background, or a shell script its
 // palette, showed none of it.
 func TestMirrorColors(t *testing.T) {
-	loadLib(t)
 	src, err := New(Options{Conn: newPipe()})
 	if err != nil {
 		t.Fatal(err)
@@ -895,7 +872,6 @@ func TestMirrorColors(t *testing.T) {
 // deleted: grok's preview of a pasted image showed nothing in a window of
 // a server's session.
 func TestMirrorImages(t *testing.T) {
-	loadLib(t)
 	src, err := New(Options{Conn: newPipe()})
 	if err != nil {
 		t.Fatal(err)
@@ -971,7 +947,6 @@ func TestMirrorImages(t *testing.T) {
 // images and clears the screen and the scrollback, and the images it had
 // placed stayed over the new session's text.
 func TestMirrorImagesStartOver(t *testing.T) {
-	loadLib(t)
 	src, err := New(Options{Conn: newPipe()})
 	if err != nil {
 		t.Fatal(err)
@@ -1017,7 +992,6 @@ func TestMirrorImagesStartOver(t *testing.T) {
 // would, whatever order the program set and reset their modes in: the
 // last of a setting's modes picks it, and the others stay set.
 func TestMirrorMouseOrder(t *testing.T) {
-	loadLib(t)
 	for _, modes := range []string{
 		"\x1b[?1000h\x1b[?1002h\x1b[?1003h\x1b[?1015h\x1b[?1006h",
 		"\x1b[?1003h\x1b[?1000h\x1b[?1006h\x1b[?1015h",

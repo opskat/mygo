@@ -3,33 +3,9 @@ package vt
 import (
 	"bytes"
 	"encoding/base64"
-	"os"
 	"strings"
 	"testing"
-
-	"github.com/egoist/mygo/plugins/terminal/internal/library"
 )
-
-// loadLib loads the libghostty-vt of the terminal plugin, which it
-// downloads into the user's cache when missing, or the one
-// $MYGO_GHOSTTY_VT names; -short skips the tests then.
-func loadLib(t *testing.T) {
-	t.Helper()
-	if testing.Short() && os.Getenv("MYGO_GHOSTTY_VT") == "" {
-		t.Skip("downloads libghostty-vt")
-	}
-	manifest, err := os.ReadFile("../../mygo-plugin.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	path, err := library.Find(manifest)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := Load(path); err != nil {
-		t.Fatal(err)
-	}
-}
 
 func rowText(r *RenderState) []string {
 	var rows []string
@@ -49,7 +25,6 @@ func rowText(r *RenderState) []string {
 }
 
 func TestTerminal(t *testing.T) {
-	loadLib(t)
 	var replies []string
 	var titled bool
 	term, err := NewTerminal(20, 5, Effects{
@@ -100,7 +75,6 @@ func TestTerminal(t *testing.T) {
 }
 
 func TestWideAndGraphemes(t *testing.T) {
-	loadLib(t)
 	term, _ := NewTerminal(10, 2, Effects{})
 	defer term.Free()
 	term.Write([]byte("\x1b[?2027h世👍🏽"))
@@ -124,7 +98,6 @@ func TestWideAndGraphemes(t *testing.T) {
 // The rows of a shell's prompt (OSC 133): where it starts, and those its
 // input wraps onto, which the terminal and a render state tell alike.
 func TestRowPrompt(t *testing.T) {
-	loadLib(t)
 	term, _ := NewTerminal(10, 5, Effects{})
 	defer term.Free()
 	term.Write([]byte("out\r\n\x1b]133;A\a$ \x1b]133;B\aecho hello world"))
@@ -151,7 +124,6 @@ func TestRowPrompt(t *testing.T) {
 }
 
 func TestEncoders(t *testing.T) {
-	loadLib(t)
 	term, _ := NewTerminal(80, 24, Effects{})
 	defer term.Free()
 	k, err := NewKeyEncoder()
@@ -216,7 +188,6 @@ func TestEncoders(t *testing.T) {
 }
 
 func TestSelection(t *testing.T) {
-	loadLib(t)
 	term, _ := NewTerminal(20, 3, Effects{})
 	defer term.Free()
 	term.Write([]byte("hello world\r\nsecond"))
@@ -262,7 +233,6 @@ func TestSelection(t *testing.T) {
 }
 
 func TestScrollback(t *testing.T) {
-	loadLib(t)
 	term, _ := NewTerminal(10, 3, Effects{})
 	defer term.Free()
 	for i := range 10 {
@@ -296,7 +266,6 @@ func TestScrollback(t *testing.T) {
 // alone, not the pointer shape (OSC 22), and the Kitty keyboard flags
 // their own sequences.
 func TestKeyboardModes(t *testing.T) {
-	loadLib(t)
 	term, _ := NewTerminal(20, 3, Effects{})
 	defer term.Free()
 	if term.ModifyOtherKeys() {
@@ -342,7 +311,6 @@ func TestKeyboardModes(t *testing.T) {
 // case of ASCII letters; selecting goes from the newest match to older
 // ones, scrolling to them, and the viewport's matches are where it shows.
 func TestSearch(t *testing.T) {
-	loadLib(t)
 	term, _ := NewTerminal(20, 3, Effects{})
 	defer term.Free()
 	for i := range 10 {
@@ -437,7 +405,6 @@ func TestSearch(t *testing.T) {
 // the program's read with the event's password is granted and served in
 // chunks; a terminal that does not answer a read stays silent.
 func TestPasteEvent(t *testing.T) {
-	loadLib(t)
 	png := bytes.Repeat([]byte("\x89PNG\r\n\x1a\n0123456789"), 500) // over two chunks
 	var out bytes.Buffer
 	term, err := NewTerminal(80, 24, Effects{
@@ -507,10 +474,11 @@ func TestPasteEvent(t *testing.T) {
 	if out.String() != "\x1b[1;1R" {
 		t.Errorf("after silence, the cursor report = %q", out.String())
 	}
-	// A read that writes no refusal (OSC 52's) does not silence the next.
+	// A read that writes an OSC 52 reply does not silence subsequent queries.
+	out.Reset()
 	term.Write([]byte("\x1b]52;c;?\x1b\\"))
-	if term.silent {
-		t.Error("an OSC 52 read left the terminal silent")
+	if out.String() != "\x1b]52;c;\x1b\\" {
+		t.Errorf("an OSC 52 refused read wrote %q", out.String())
 	}
 }
 
@@ -518,7 +486,6 @@ func TestPasteEvent(t *testing.T) {
 // and AnswerClipboard answers it, allowed or denied, with the selector,
 // terminator and refusal the library wrote.
 func TestDeferredClipboardRead(t *testing.T) {
-	loadLib(t)
 	var out bytes.Buffer
 	var deferred *DeferredClipboardRead
 	term, err := NewTerminal(80, 24, Effects{
@@ -573,7 +540,6 @@ func TestDeferredClipboardRead(t *testing.T) {
 // deferred and answered through AnswerClipboard, for an id, a listing,
 // chunks, and a denial.
 func TestDeferredClipboardReadKitty(t *testing.T) {
-	loadLib(t)
 	png := bytes.Repeat([]byte("\x89PNG\r\n\x1a\n0123456789"), 300) // over one 4096-byte chunk
 	contents := map[string][]byte{"image/png": png, "text/plain": []byte("hi")}
 	available := []string{"text/plain", "image/png"}

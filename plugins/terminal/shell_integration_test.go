@@ -15,7 +15,6 @@ import (
 )
 
 func TestShellIntegrationMarkedPromptResize(t *testing.T) {
-	loadLib(t)
 	term, err := New(Options{Conn: newPipe(), ShellIntegration: true})
 	if err != nil {
 		t.Fatal(err)
@@ -47,7 +46,6 @@ func TestShellIntegrationMarkedPromptResize(t *testing.T) {
 }
 
 func TestShellIntegrationPreservesAlternateScreen(t *testing.T) {
-	loadLib(t)
 	term, err := New(Options{Conn: newPipe(), ShellIntegration: true})
 	if err != nil {
 		t.Fatal(err)
@@ -62,7 +60,6 @@ func TestShellIntegrationPreservesAlternateScreen(t *testing.T) {
 }
 
 func TestShellIntegrationConnRestoresMouse(t *testing.T) {
-	loadLib(t)
 	conn := newPipe()
 	term, err := New(Options{Conn: conn, ShellIntegration: true})
 	if err != nil {
@@ -111,7 +108,6 @@ func TestShellIntegrationOtherShells(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("runs sleep")
 	}
-	loadLib(t)
 	term, err := New(Options{Command: []string{"sleep", "60"}, ShellIntegration: true})
 	if err != nil {
 		t.Fatal(err)
@@ -223,7 +219,6 @@ func TestShellIntegrationZshResize(t *testing.T) {
 	if err != nil {
 		t.Skip("zsh is not installed")
 	}
-	loadLib(t)
 	config := filepath.Join(t.TempDir(), "user config")
 	if err := os.MkdirAll(config, 0o700); err != nil {
 		t.Fatal(err)
@@ -284,7 +279,6 @@ func TestShellIntegrationZshResizeThereAndBack(t *testing.T) {
 	if err != nil {
 		t.Skip("zsh is not installed")
 	}
-	loadLib(t)
 	config := t.TempDir()
 	if err := os.WriteFile(filepath.Join(config, ".zshrc"), []byte("PROMPT='ready> '\nunset HISTFILE\n"), 0o600); err != nil {
 		t.Fatal(err)
@@ -327,7 +321,6 @@ func TestShellIntegrationZshViewResizeThereAndBack(t *testing.T) {
 	if err != nil {
 		t.Skip("zsh is not installed")
 	}
-	loadLib(t)
 	config := t.TempDir()
 	if err := os.WriteFile(filepath.Join(config, ".zshrc"), []byte("PROMPT='ready> '\nunset HISTFILE\n"), 0o600); err != nil {
 		t.Fatal(err)
@@ -395,7 +388,6 @@ func TestShellIntegrationCloseBeforeStart(t *testing.T) {
 	if err != nil {
 		t.Skip("zsh is not installed")
 	}
-	loadLib(t)
 	t.Setenv("SHELL", zsh)
 	t.Setenv("HOME", t.TempDir())
 	term, err := New(Options{ShellIntegration: true})
@@ -421,7 +413,6 @@ func TestShellIntegrationZshReportsDir(t *testing.T) {
 	if err != nil {
 		t.Skip("zsh is not installed")
 	}
-	loadLib(t)
 	root, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)

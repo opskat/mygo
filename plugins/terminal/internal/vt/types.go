@@ -1,357 +1,308 @@
+// Package vt implements a pure Go terminal emulator (VT500/xterm/Kitty).
+//
+// Nothing here is safe for concurrent use: callers serialize the calls on a
+// Terminal and on what is made from it.
 package vt
 
-import "unsafe"
-
-// RGB is a GhosttyColorRgb.
-type RGB struct{ R, G, B uint8 }
-
-// styleColor is a GhosttyStyleColor: a tag and, after padding, a union of a
-// palette index and an RGB color.
-type styleColor struct {
-	tag   int32
-	_     int32
-	value [8]byte
-}
-
-const (
-	colorNone    = 0
-	colorPalette = 1
-	colorRGB     = 2
+import (
+	"fmt"
+	"strconv"
+	"strings"
 )
 
-// style is a GhosttyStyle.
-type style struct {
-	size                                                                    uintptr
-	fg, bg, underlineColor                                                  styleColor
-	bold, italic, faint, blink, inverse, invisible, strikethrough, overline bool
-	underline                                                               int32
-}
+// RGB is an 8-bit sRGB color.
+type RGB struct{ R, G, B uint8 }
 
-// renderCursor is a GhosttyRenderStateCursor.
-type renderCursor struct {
-	size                                       uintptr
-	viewportHasValue                           bool
-	viewportX, viewportY                       uint16
-	wideTail, visible, blinking, passwordInput bool
-	visualStyle                                int32
-}
-
-// renderColors is a GhosttyRenderStateColors.
-type renderColors struct {
-	size                           uintptr
-	background, foreground, cursor RGB
-	cursorHasValue                 bool
-	palette                        [256]RGB
-}
-
-// rowSelection is a GhosttyRenderStateRowSelection.
-type rowSelection struct {
-	size         uintptr
-	startX, endX uint16
-}
-
-// cellsView is a GhosttyCellsView.
-type cellsView struct {
-	ptr, len uintptr
-}
-
-// cString is a GhosttyString.
-type cString struct {
-	ptr, len uintptr
-}
-
-// Scrollbar is a GhosttyTerminalScrollbar: the rows of the screen and its
-// scrollback, the first row of the viewport and how many rows it shows.
+// Scrollbar is the rows of the screen and its scrollback, the first row of
+// the viewport and how many rows it shows.
 type Scrollbar struct {
 	Total, Offset, Len uint64
 }
 
-// scrollViewport is a GhosttyTerminalScrollViewport.
-type scrollViewport struct {
-	tag   int32
-	_     int32
-	value [2]uint64
+// RowID identifies a row across render state updates.
+type RowID struct{ bits [2]uint64 }
+
+// CursorStyle is the shape of the cursor.
+type CursorStyle int32
+
+const (
+	CursorBar CursorStyle = iota
+	CursorBlock
+	CursorUnderline
+	CursorBlockHollow
+)
+
+// Mode is a terminal mode: a DEC private mode, or an ANSI one with bit 15.
+type Mode uint16
+
+// Modes.
+const (
+	ModeCursorKeys     Mode = 1
+	ModeAutowrap       Mode = 7
+	ModeCursorVisible  Mode = 25
+	ModeFocusEvent     Mode = 1004
+	ModeAltScroll      Mode = 1007
+	ModeBracketedPaste Mode = 2004
+	// ModePasteEvents has a paste tell the program what the clipboard
+	// holds, which it reads itself (the Kitty clipboard protocol).
+	ModePasteEvents Mode = 5522
+	ModeSyncOutput  Mode = 2026
+	ModeGraphemes   Mode = 2027
+	// ModeColorScheme has the terminal tell the program when its colors
+	// go from light to dark or back (CSI ? 997 ; 1 n for dark, 2 light).
+	ModeColorScheme Mode = 2031
+)
+
+// TermColors are a terminal's colors; a color neither a program set nor a
+// default gave is not Has.
+type TermColors struct {
+	Foreground, Background, Cursor          RGB
+	HasForeground, HasBackground, HasCursor bool
+	Palette                                 [256]RGB
 }
 
-// modeConfig is a GhosttyTerminalModeConfig.
-type modeConfig struct {
-	mode  uint16
-	value bool
+// RowPrompt is how a row belongs to a shell's prompt, which the shell
+// marks with OSC 133 (shell integration).
+type RowPrompt int32
+
+const (
+	NoPrompt RowPrompt = iota
+	// PromptStart is the row a prompt starts on (OSC 133;A).
+	PromptStart
+	// PromptContinuation is a row the prompt or its input goes on over:
+	// one a long command wraps onto, or a prompt's next line.
+	PromptContinuation
+)
+
+// Dirty is how much of a frame changed.
+type Dirty int32
+
+const (
+	Clean Dirty = iota
+	Partial
+	Full
+)
+
+// Colors are the colors of a frame: those programs set, else the defaults.
+type Colors struct {
+	Background, Foreground RGB
+	// Cursor is the cursor's color when HasCursor is set; it takes the
+	// text's otherwise.
+	Cursor    RGB
+	HasCursor bool
+	Palette   [256]RGB
 }
 
-// GridRef is a GhosttyGridRef: a cell of the terminal, valid until the
-// terminal next changes.
+// Cursor is the cursor of a frame.
+type Cursor struct {
+	// InView reports that the cursor is in the viewport, at column X of
+	// row Y; WideTail that it is on the second half of a wide character.
+	InView   bool
+	X, Y     int
+	WideTail bool
+	// Visible reports that programs show the cursor, Blinking that it
+	// blinks, Password that the program reads a password.
+	Visible, Blinking, Password bool
+	Style                       CursorStyle
+}
+
+// Wide is how wide a cell's character is.
+type Wide uint8
+
+const (
+	Narrow Wide = iota
+	// WideChar takes this cell and the next, a SpacerTail.
+	WideChar
+	SpacerTail
+	// SpacerHead ends a soft-wrapped row before a wide character that did
+	// not fit.
+	SpacerHead
+)
+
+// Cell is a cell of a row.
+type Cell struct {
+	// Codepoint is the character, 0 for none; Grapheme reports more
+	// codepoints after it (CellGraphemes).
+	Codepoint rune
+	Grapheme  bool
+	// Style identifies the cell's style (CellStyle) among the row's
+	// cells: 0 is the default.
+	Style     uint16
+	Wide      Wide
+	Hyperlink bool
+	// Background is the color of a cell without text whose background
+	// a program filled, when HasBackground; Palette tells that it is
+	// the palette's color of index Background.R.
+	Background    RGB
+	HasBackground bool
+	Palette       bool
+}
+
+// Color is the color of a style: none (the default), an index of the
+// palette, or an RGB color.
+type Color struct {
+	Kind  uint8 // 0 none, 1 palette, 2 RGB
+	Index uint8
+	RGB   RGB
+}
+
+// Underline styles.
+const (
+	UnderlineNone = iota
+	UnderlineSingle
+	UnderlineDouble
+	UnderlineCurly
+	UnderlineDotted
+	UnderlineDashed
+)
+
+// Style is how a cell's text shows.
+type Style struct {
+	FG, BG, UnderlineColor                                                  Color
+	Bold, Italic, Faint, Blink, Inverse, Invisible, Strikethrough, Overline bool
+	Underline                                                               int
+}
+
+// SGR returns the SGR sequence that sets the style from none.
+func (s Style) SGR() string {
+	p := []string{"0"}
+	add := func(on bool, code string) {
+		if on {
+			p = append(p, code)
+		}
+	}
+	add(s.Bold, "1")
+	add(s.Faint, "2")
+	add(s.Italic, "3")
+	switch s.Underline {
+	case UnderlineNone:
+	case UnderlineSingle:
+		p = append(p, "4")
+	default:
+		p = append(p, "4:"+strconv.Itoa(s.Underline))
+	}
+	add(s.Blink, "5")
+	add(s.Inverse, "7")
+	add(s.Invisible, "8")
+	add(s.Strikethrough, "9")
+	add(s.Overline, "53")
+	for _, c := range []struct {
+		c    Color
+		base string
+	}{{s.FG, "38"}, {s.BG, "48"}, {s.UnderlineColor, "58"}} {
+		switch c.c.Kind {
+		case 1:
+			p = append(p, c.base+":5:"+strconv.Itoa(int(c.c.Index)))
+		case 2:
+			p = append(p, fmt.Sprintf("%s:2::%d:%d:%d", c.base, c.c.RGB.R, c.c.RGB.G, c.c.RGB.B))
+		}
+	}
+	return "\x1b[" + strings.Join(p, ";") + "m"
+}
+
+// ClipboardRead is a program's request to read the clipboard.
+type ClipboardRead struct {
+	Mimes       []string
+	List        bool
+	Primary     bool
+	Granted     bool
+	CanRemember bool
+}
+
+// ClipboardReply answers a ClipboardRead.
+type ClipboardReply struct {
+	Contents  map[string][]byte
+	Available []string
+	Deferred  *DeferredClipboardRead
+}
+
+// Effects are what a terminal asks of its embedder while it processes
+// output, all optional. They run during Terminal.Write, which they must
+// not call.
+type Effects struct {
+	WritePTY      func(p []byte)
+	Bell          func()
+	TitleChanged  func()
+	PwdChanged    func()
+	RenderHold    func(held bool)
+	Clipboard     func(text string, primary bool) bool
+	ClipboardRead func(req ClipboardRead) (reply ClipboardReply, answer ClipboardAnswer)
+	Size          func() (cols, rows, cellWidth, cellHeight int)
+	Dark          func() bool
+	Notify        func(title, body string)
+	Progress      func(state, progress int)
+}
+
+// GridRef identifies a cell of the terminal, valid until the terminal next
+// changes.
 type GridRef struct {
-	size uintptr
-	node uintptr
-	x, y uint16
+	row      *gridRow
+	id       uint64
+	x        uint16
+	screenID uint8
 }
 
-// point is a GhosttyPoint whose value is a coordinate.
-type point struct {
-	tag int32
-	_   int32
-	x   uint16
-	_   uint16
-	y   uint32
-	_   uint64
-}
-
-// Selection is a GhosttySelection: two cells of the terminal, inclusive,
-// valid until the terminal next changes.
+// Selection is two cells of the terminal, inclusive, valid until the
+// terminal next changes.
 type Selection struct {
-	size       uintptr
 	start, end GridRef
 	rectangle  bool
 }
 
-// selectionFormatOptions is a GhosttyTerminalSelectionFormatOptions.
-type selectionFormatOptions struct {
-	size      uintptr
-	emit      int32
-	unwrap    bool
-	trim      bool
-	selection uintptr
-}
+// Ends returns the cells a selection starts and ends at.
+func (s *Selection) Ends() (start, end *GridRef) { return &s.start, &s.end }
 
-// formatterOptions is a GhosttyFormatterTerminalOptions, with its extras
-// (GhosttyFormatterTerminalExtra and GhosttyFormatterScreenExtra).
-type formatterOptions struct {
-	size      uintptr
-	emit      int32
-	unwrap    bool
-	trim      bool
-	extra     formatterExtra
-	selection uintptr
-}
+// Result is an error code kept for API compatibility.
+type Result int32
 
-type formatterExtra struct {
-	size                                                     uintptr
-	palette, modes, scrollingRegion, tabstops, pwd, keyboard bool
-	screen                                                   struct {
-		size                                                          uintptr
-		cursor, style, hyperlink, protection, kittyKeyboard, charsets bool
+const (
+	OutOfMemory Result = -1
+	Invalid     Result = -2
+	OutOfSpace  Result = -3
+	NoValue     Result = -4
+	IOError     Result = -5
+	Exceeded    Result = -6
+	Rejected    Result = -7
+)
+
+func (r Result) Error() string {
+	switch r {
+	case OutOfMemory:
+		return "vt: out of memory"
+	case Invalid:
+		return "vt: invalid value"
+	case OutOfSpace:
+		return "vt: out of space"
+	case NoValue:
+		return "vt: no value"
+	case IOError:
+		return "vt: I/O error"
+	case Exceeded:
+		return "vt: limit exceeded"
+	case Rejected:
+		return "vt: rejected"
 	}
+	return fmt.Sprintf("vt: error %d", int32(r))
 }
 
-// mouseEncoderSize is a GhosttyMouseEncoderSize.
-type mouseEncoderSize struct {
-	size                                                 uintptr
-	screenWidth, screenHeight, cellWidth, cellHeight     uint32
-	paddingTop, paddingBottom, paddingRight, paddingLeft uint32
-}
-
-// mousePosition is a GhosttyMousePosition.
-type mousePosition struct{ x, y float32 }
-
-// gestureGeometry is a GhosttySelectionGestureGeometry.
-type gestureGeometry struct {
-	columns, cellWidth, paddingLeft, screenHeight uint32
-}
-
-// surfacePosition is a GhosttySurfacePosition.
-type surfacePosition struct{ x, y float64 }
-
-// sizeReport is a GhosttySizeReportSize.
-type sizeReport struct {
-	rows, columns         uint16
-	cellWidth, cellHeight uint32
-}
-
-// clipboardWrite is a GhosttyClipboardWrite.
-type clipboardWrite struct {
-	size                 uintptr
-	location             int32
-	contents             uintptr
-	contentsLen          uintptr
-	name                 cString
-	granted, canRemember bool
-	ctx, reply           uintptr
-}
-
-// clipboardContent is a GhosttyClipboardContent.
-type clipboardContent struct {
-	mime, data cString
-}
-
-// clipboardWriteReply is a GhosttyClipboardWriteReply.
-type clipboardWriteReply struct {
-	size     uintptr
-	result   int32
-	remember bool
-}
-
-// clipboardRead is a GhosttyClipboardRead.
-type clipboardRead struct {
-	size                 uintptr
-	location             int32
-	mimes                uintptr
-	mimesLen             uintptr
-	list                 bool
-	name                 cString
-	granted, canRemember bool
-	ctx, reply           uintptr
-}
-
-// clipboardReadReply is a GhosttyClipboardReadReply.
-type clipboardReadReply struct {
-	size         uintptr
-	result       int32
-	contents     uintptr
-	contentsLen  uintptr
-	available    uintptr
-	availableLen uintptr
-	remember     bool
-}
-
-// paste is a GhosttyPaste: what a paste offers the program.
-type paste struct {
-	size        uintptr
-	location    int32
-	source      int32
-	mimes       uintptr
-	mimesLen    uintptr
-	reader      mimeReader
-	allowUnsafe bool
-}
-
-// mimeReader is a GhosttyMimeReader.
-type mimeReader struct {
-	read, userdata uintptr
-}
-
-// desktopNotification is a GhosttyTerminalDesktopNotification.
-type desktopNotification struct {
-	size        uintptr
-	title, body cString
-}
-
-// progressReport is a GhosttyTerminalProgressReport.
-type progressReport struct {
-	size     uintptr
-	state    int32
-	progress int8
-}
-
-// deviceAttributes is a GhosttyDeviceAttributes.
-type deviceAttributes struct {
-	conformance                        uint16
-	features                           [64]uint16
-	numFeatures                        uintptr
-	deviceType, firmware, romCartridge uint16
-	unitID                             uint32
-}
-
-// RowID identifies a row across render state updates (a
-// GhosttyRenderStateRowId).
-type RowID struct{ bits [2]uint64 }
-
-func layouts() map[string]layout {
-	var (
-		ri  renderInfo
-		si  sysImage
-		sc  styleColor
-		s   style
-		c   renderCursor
-		rc  renderColors
-		rs  rowSelection
-		cv  cellsView
-		sb  Scrollbar
-		sv  scrollViewport
-		mc  modeConfig
-		gr  GridRef
-		pt  point
-		sel Selection
-		sbu selectionBuffer
-		sfo selectionFormatOptions
-		mes mouseEncoderSize
-		cw  clipboardWrite
-		cc  clipboardContent
-		cwr clipboardWriteReply
-		cr  clipboardRead
-		crr clipboardReadReply
-		pa  paste
-		dn  desktopNotification
-		pr  progressReport
-		da  deviceAttributes
-		fo  formatterOptions
-	)
-	return map[string]layout{
-		"GhosttyColorRgb":   {unsafe.Sizeof(RGB{}), map[string]uintptr{"r": 0, "g": 1, "b": 2}},
-		"GhosttyStyleColor": {unsafe.Sizeof(sc), map[string]uintptr{"tag": 0, "value": unsafe.Offsetof(sc.value)}},
-		"GhosttyStyle": {unsafe.Sizeof(s), map[string]uintptr{
-			"fg_color": unsafe.Offsetof(s.fg), "bg_color": unsafe.Offsetof(s.bg), "underline_color": unsafe.Offsetof(s.underlineColor),
-			"bold": unsafe.Offsetof(s.bold), "italic": unsafe.Offsetof(s.italic), "faint": unsafe.Offsetof(s.faint),
-			"blink": unsafe.Offsetof(s.blink), "inverse": unsafe.Offsetof(s.inverse), "invisible": unsafe.Offsetof(s.invisible),
-			"strikethrough": unsafe.Offsetof(s.strikethrough), "overline": unsafe.Offsetof(s.overline), "underline": unsafe.Offsetof(s.underline),
-		}},
-		"GhosttyRenderStateCursor": {unsafe.Sizeof(c), map[string]uintptr{
-			"viewport_has_value": unsafe.Offsetof(c.viewportHasValue), "viewport_x": unsafe.Offsetof(c.viewportX),
-			"viewport_y": unsafe.Offsetof(c.viewportY), "wide_tail": unsafe.Offsetof(c.wideTail), "visible": unsafe.Offsetof(c.visible),
-			"blinking": unsafe.Offsetof(c.blinking), "password_input": unsafe.Offsetof(c.passwordInput), "visual_style": unsafe.Offsetof(c.visualStyle),
-		}},
-		"GhosttyRenderStateColors": {unsafe.Sizeof(rc), map[string]uintptr{
-			"background": unsafe.Offsetof(rc.background), "foreground": unsafe.Offsetof(rc.foreground), "cursor": unsafe.Offsetof(rc.cursor),
-			"cursor_has_value": unsafe.Offsetof(rc.cursorHasValue), "palette": unsafe.Offsetof(rc.palette),
-		}},
-		"GhosttyRenderStateRowSelection": {unsafe.Sizeof(rs), map[string]uintptr{"start_x": unsafe.Offsetof(rs.startX), "end_x": unsafe.Offsetof(rs.endX)}},
-		"GhosttyCellsView":               {unsafe.Sizeof(cv), map[string]uintptr{"ptr": 0, "len": unsafe.Offsetof(cv.len)}},
-		"GhosttyString":                  {unsafe.Sizeof(cString{}), map[string]uintptr{"ptr": 0, "len": unsafe.Offsetof(cString{}.len)}},
-		"GhosttyTerminalScrollbar":       {unsafe.Sizeof(sb), map[string]uintptr{"total": 0, "offset": unsafe.Offsetof(sb.Offset), "len": unsafe.Offsetof(sb.Len)}},
-		"GhosttyTerminalScrollViewport":  {unsafe.Sizeof(sv), map[string]uintptr{"tag": 0, "value": unsafe.Offsetof(sv.value)}},
-		"GhosttyTerminalModeConfig":      {unsafe.Sizeof(mc), map[string]uintptr{"mode": 0, "value": unsafe.Offsetof(mc.value)}},
-		"GhosttyGridRef":                 {unsafe.Sizeof(gr), map[string]uintptr{"node": unsafe.Offsetof(gr.node), "x": unsafe.Offsetof(gr.x), "y": unsafe.Offsetof(gr.y)}},
-		"GhosttyPoint":                   {unsafe.Sizeof(pt), map[string]uintptr{"tag": 0, "value": unsafe.Offsetof(pt.x)}},
-		"GhosttyPointCoordinate":         {8, map[string]uintptr{"x": unsafe.Offsetof(pt.x) - unsafe.Offsetof(pt.x), "y": unsafe.Offsetof(pt.y) - unsafe.Offsetof(pt.x)}},
-		"GhosttySelection":               {unsafe.Sizeof(sel), map[string]uintptr{"start": unsafe.Offsetof(sel.start), "end": unsafe.Offsetof(sel.end), "rectangle": unsafe.Offsetof(sel.rectangle)}},
-		"GhosttySelectionBuffer":         {unsafe.Sizeof(sbu), map[string]uintptr{"ptr": 0, "cap": unsafe.Offsetof(sbu.cap), "len": unsafe.Offsetof(sbu.len)}},
-		"GhosttyTerminalSelectionFormatOptions": {unsafe.Sizeof(sfo), map[string]uintptr{
-			"emit": unsafe.Offsetof(sfo.emit), "unwrap": unsafe.Offsetof(sfo.unwrap), "trim": unsafe.Offsetof(sfo.trim), "selection": unsafe.Offsetof(sfo.selection),
-		}},
-		"GhosttyMouseEncoderSize": {unsafe.Sizeof(mes), map[string]uintptr{
-			"screen_width": unsafe.Offsetof(mes.screenWidth), "screen_height": unsafe.Offsetof(mes.screenHeight),
-			"cell_width": unsafe.Offsetof(mes.cellWidth), "cell_height": unsafe.Offsetof(mes.cellHeight),
-			"padding_top": unsafe.Offsetof(mes.paddingTop), "padding_left": unsafe.Offsetof(mes.paddingLeft),
-		}},
-		"GhosttyMousePosition": {unsafe.Sizeof(mousePosition{}), map[string]uintptr{"x": 0, "y": 4}},
-		"GhosttyKittyGraphicsPlacementRenderInfo": {unsafe.Sizeof(ri), map[string]uintptr{
-			"pixel_width": unsafe.Offsetof(ri.pixelWidth), "grid_rows": unsafe.Offsetof(ri.gridRows),
-			"viewport_col": unsafe.Offsetof(ri.viewportCol), "viewport_visible": unsafe.Offsetof(ri.viewportVisible),
-			"source_x": unsafe.Offsetof(ri.sourceX), "source_height": unsafe.Offsetof(ri.sourceH),
-		}},
-		"GhosttySysImage":                 {unsafe.Sizeof(si), map[string]uintptr{"width": 0, "height": 4, "data": unsafe.Offsetof(si.data), "data_len": unsafe.Offsetof(si.dataLen)}},
-		"GhosttySelectionGestureGeometry": {unsafe.Sizeof(gestureGeometry{}), map[string]uintptr{"columns": 0, "cell_width": 4, "padding_left": 8, "screen_height": 12}},
-		"GhosttySurfacePosition":          {unsafe.Sizeof(surfacePosition{}), map[string]uintptr{"x": 0, "y": 8}},
-		"GhosttySizeReportSize":           {unsafe.Sizeof(sizeReport{}), map[string]uintptr{"rows": 0, "columns": 2, "cell_width": 4, "cell_height": 8}},
-		"GhosttyClipboardWrite": {unsafe.Sizeof(cw), map[string]uintptr{
-			"location": unsafe.Offsetof(cw.location), "contents": unsafe.Offsetof(cw.contents), "contents_len": unsafe.Offsetof(cw.contentsLen),
-			"name": unsafe.Offsetof(cw.name), "granted": unsafe.Offsetof(cw.granted), "ctx": unsafe.Offsetof(cw.ctx), "reply": unsafe.Offsetof(cw.reply),
-		}},
-		"GhosttyClipboardContent":    {unsafe.Sizeof(cc), map[string]uintptr{"mime": 0, "data": unsafe.Offsetof(cc.data)}},
-		"GhosttyClipboardWriteReply": {unsafe.Sizeof(cwr), map[string]uintptr{"result": unsafe.Offsetof(cwr.result), "remember": unsafe.Offsetof(cwr.remember)}},
-		"GhosttyClipboardRead": {unsafe.Sizeof(cr), map[string]uintptr{
-			"location": unsafe.Offsetof(cr.location), "mimes": unsafe.Offsetof(cr.mimes), "mimes_len": unsafe.Offsetof(cr.mimesLen),
-			"list": unsafe.Offsetof(cr.list), "name": unsafe.Offsetof(cr.name), "granted": unsafe.Offsetof(cr.granted),
-			"can_remember": unsafe.Offsetof(cr.canRemember), "ctx": unsafe.Offsetof(cr.ctx), "reply": unsafe.Offsetof(cr.reply),
-		}},
-		"GhosttyClipboardReadReply": {unsafe.Sizeof(crr), map[string]uintptr{
-			"result": unsafe.Offsetof(crr.result), "contents": unsafe.Offsetof(crr.contents), "contents_len": unsafe.Offsetof(crr.contentsLen),
-			"available": unsafe.Offsetof(crr.available), "available_len": unsafe.Offsetof(crr.availableLen), "remember": unsafe.Offsetof(crr.remember),
-		}},
-		"GhosttyPaste": {unsafe.Sizeof(pa), map[string]uintptr{
-			"location": unsafe.Offsetof(pa.location), "source": unsafe.Offsetof(pa.source), "mimes": unsafe.Offsetof(pa.mimes),
-			"mimes_len": unsafe.Offsetof(pa.mimesLen), "reader": unsafe.Offsetof(pa.reader), "allow_unsafe": unsafe.Offsetof(pa.allowUnsafe),
-		}},
-		"GhosttyMimeReader":                  {unsafe.Sizeof(mimeReader{}), map[string]uintptr{"read": 0, "userdata": unsafe.Offsetof(mimeReader{}.userdata)}},
-		"GhosttyTerminalDesktopNotification": {unsafe.Sizeof(dn), map[string]uintptr{"title": unsafe.Offsetof(dn.title), "body": unsafe.Offsetof(dn.body)}},
-		"GhosttyTerminalProgressReport":      {unsafe.Sizeof(pr), map[string]uintptr{"state": unsafe.Offsetof(pr.state), "progress": unsafe.Offsetof(pr.progress)}},
-		"GhosttyDeviceAttributes":            {unsafe.Sizeof(da), map[string]uintptr{"primary": 0, "secondary": unsafe.Offsetof(da.deviceType), "tertiary": unsafe.Offsetof(da.unitID)}},
-		"GhosttyRenderStateRowId":            {unsafe.Sizeof(RowID{}), map[string]uintptr{"bits": 0}},
-		"GhosttyFormatterTerminalOptions": {unsafe.Sizeof(fo), map[string]uintptr{
-			"emit": unsafe.Offsetof(fo.emit), "unwrap": unsafe.Offsetof(fo.unwrap), "trim": unsafe.Offsetof(fo.trim),
-			"extra": unsafe.Offsetof(fo.extra), "selection": unsafe.Offsetof(fo.selection),
-		}},
-		"GhosttyFormatterTerminalExtra": {unsafe.Sizeof(fo.extra), map[string]uintptr{"keyboard": unsafe.Offsetof(fo.extra.keyboard), "screen": unsafe.Offsetof(fo.extra.screen)}},
-		"GhosttyFormatterScreenExtra":   {unsafe.Sizeof(fo.extra.screen), map[string]uintptr{"charsets": unsafe.Offsetof(fo.extra.screen.charsets)}},
+// defaultPalette is Ghostty's default 256-color palette.
+var defaultPalette = func() (p [256]RGB) {
+	ansi := [16]RGB{
+		{29, 31, 33}, {204, 102, 102}, {181, 189, 104}, {240, 198, 116},
+		{129, 162, 190}, {178, 148, 187}, {138, 190, 183}, {197, 200, 198},
+		{102, 102, 102}, {213, 78, 83}, {185, 202, 74}, {231, 197, 71},
+		{122, 166, 218}, {195, 151, 216}, {112, 192, 177}, {234, 234, 234},
 	}
-}
+	copy(p[:16], ansi[:])
+	levels := [6]uint8{0, 0x5f, 0x87, 0xaf, 0xd7, 0xff}
+	for i := range 216 {
+		p[16+i] = RGB{levels[i/36], levels[(i/6)%6], levels[i%6]}
+	}
+	for i := range 24 {
+		v := uint8(8 + 10*i)
+		p[232+i] = RGB{v, v, v}
+	}
+	return p
+}()
+
+func clamp16(v int) int { return max(1, min(v, 0xFFFF)) }

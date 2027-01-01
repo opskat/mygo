@@ -20,7 +20,6 @@ func compressionState(x *Terminal) (c *compression, timer *time.Timer, activity 
 // The timer runs on synctest's clock. No frames (or real time) pass
 // while the terminal is in the background.
 func TestCompressScrollback(t *testing.T) {
-	loadLib(t)
 	synctest.Test(t, func(t *testing.T) {
 		x, err := New(Options{Conn: newPipe(), NoBlink: true})
 		if err != nil {
@@ -132,7 +131,6 @@ func TestCompressScrollback(t *testing.T) {
 // A late callback must not touch a remounted terminal, a new timer on
 // the same terminal, or the freed emulator.
 func TestCompressionLifetime(t *testing.T) {
-	loadLib(t)
 	synctest.Test(t, func(t *testing.T) {
 		x, err := New(Options{Conn: newPipe()})
 		if err != nil {

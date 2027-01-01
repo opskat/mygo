@@ -2,11 +2,9 @@ package vt
 
 import (
 	"testing"
-	"unsafe"
 )
 
 func TestSelectionTextCopiesVisibleList(t *testing.T) {
-	loadLib(t)
 	term, err := NewTerminal(60, 4, Effects{})
 	if err != nil {
 		t.Fatal(err)
@@ -27,7 +25,6 @@ func TestSelectionTextCopiesVisibleList(t *testing.T) {
 }
 
 func TestVisibleSelectionTextRangesAndScrollback(t *testing.T) {
-	loadLib(t)
 	term, err := NewTerminal(12, 2, Effects{})
 	if err != nil {
 		t.Fatal(err)
@@ -59,13 +56,13 @@ func TestVisibleSelectionTextRangesAndScrollback(t *testing.T) {
 	if !okA || !okB {
 		t.Fatal("missing range endpoints")
 	}
-	reverse := Selection{size: unsafe.Sizeof(Selection{}), start: b, end: a}
+	reverse := Selection{start: b, end: a}
 	term.SetSelection(&reverse)
 	if got, ok := term.VisibleSelectionText(); !ok || got != "1. first\n2. second" {
 		t.Fatalf("reverse selection = %q, %v", got, ok)
 	}
 	b, _ = term.CellAt(1, 1)
-	rect := Selection{size: unsafe.Sizeof(Selection{}), start: a, end: b, rectangle: true}
+	rect := Selection{start: a, end: b, rectangle: true}
 	term.SetSelection(&rect)
 	if got, ok := term.VisibleSelectionText(); !ok || got != "1.\n2." {
 		t.Fatalf("rectangular list markers = %q, %v", got, ok)

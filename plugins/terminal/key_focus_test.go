@@ -9,7 +9,6 @@ import (
 // A key whose OnKey moves the focus away leaves nothing behind: the first text
 // an input method commits after the focus is back is typed.
 func TestOnKeyMovingTheFocusKeepsTheNextText(t *testing.T) {
-	loadLib(t)
 	conn := newPipe()
 	var other, pane ui.Element
 	term, err := New(Options{Conn: conn, OnKey: func(mods ui.Modifiers, key ui.Key) bool {
@@ -44,7 +43,6 @@ func TestOnKeyMovingTheFocusKeepsTheNextText(t *testing.T) {
 
 // A keybind whose callback moves the focus away leaves nothing behind either.
 func TestKeybindMovingTheFocusKeepsTheNextText(t *testing.T) {
-	loadLib(t)
 	conn := newPipe()
 	var other, pane ui.Element
 	term, err := New(Options{
@@ -81,7 +79,6 @@ func TestKeybindMovingTheFocusKeepsTheNextText(t *testing.T) {
 // A key whose OnKey unmounts the view (as switching tabs does) leaves nothing
 // behind when the terminal is shown again.
 func TestOnKeyUnmountingTheViewKeepsTheNextText(t *testing.T) {
-	loadLib(t)
 	conn := newPipe()
 	shown := ui.NewSignal(true)
 	var pane ui.Element

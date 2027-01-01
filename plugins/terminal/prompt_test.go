@@ -58,7 +58,6 @@ func TestPromptArrows(t *testing.T) {
 // Alt+click on the input of a shell's prompt (OSC 133) moves its cursor
 // there, with arrow keys, and selects nothing; elsewhere it does nothing.
 func TestAltClickMovesTheCursor(t *testing.T) {
-	loadLib(t)
 	conn := newPipe()
 	term, err := New(Options{Conn: conn})
 	if err != nil {
@@ -145,7 +144,6 @@ func TestAltClickMovesTheCursor(t *testing.T) {
 
 // A shell that does not mark its prompt gets no arrows.
 func TestAltClickWithoutShellIntegration(t *testing.T) {
-	loadLib(t)
 	conn := newPipe()
 	term, err := New(Options{Conn: conn})
 	if err != nil {

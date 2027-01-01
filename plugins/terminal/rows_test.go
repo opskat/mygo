@@ -28,7 +28,6 @@ func rowGlyphs(term *Terminal) []*ui.Glyph {
 // Rows a program scrolls are taken from the last frame, not made again:
 // a log printing a line at a time makes one row a frame.
 func TestScrolledRowsKept(t *testing.T) {
-	loadLib(t)
 	term, err := New(Options{Conn: newPipe()})
 	if err != nil {
 		t.Fatal(err)
@@ -67,7 +66,6 @@ func TestScrolledRowsKept(t *testing.T) {
 // scrolling, inserting and scroll regions, under a selection, a search
 // and a palette that changes.
 func TestTakenRowsDrawAsMade(t *testing.T) {
-	loadLib(t)
 	term, err := New(Options{Conn: newPipe()})
 	if err != nil {
 		t.Fatal(err)

@@ -14,7 +14,6 @@ import (
 // cursor's blink paints its row; a line scrolling in makes one row, the
 // others moving up.
 func TestBudget(t *testing.T) {
-	loadLib(t)
 	term, err := New(Options{Conn: newPipe()})
 	if err != nil {
 		t.Fatal(err)
@@ -77,7 +76,6 @@ func TestBudget(t *testing.T) {
 // asks for no frames as its program writes: its screen takes the output,
 // and its view shows it once it is back (#2800).
 func TestHiddenViewAsksNoFrames(t *testing.T) {
-	loadLib(t)
 	a, err := New(Options{Conn: newPipe()})
 	if err != nil {
 		t.Fatal(err)
@@ -119,7 +117,6 @@ func TestHiddenViewAsksNoFrames(t *testing.T) {
 
 // OnHoverLink follows the link Command is held over, and its end.
 func TestOnHoverLink(t *testing.T) {
-	loadLib(t)
 	var links []string
 	term, err := New(Options{Conn: newPipe(), OnHoverLink: func(link string, path bool, at ui.Rect) {
 		links = append(links, link)
@@ -141,7 +138,6 @@ func TestOnHoverLink(t *testing.T) {
 
 // The same cells can open a different link after the program redraws them.
 func TestHoverLinkReplacedInPlace(t *testing.T) {
-	loadLib(t)
 	var links []string
 	var term *Terminal
 	onHover := func(link string, path bool, at ui.Rect) {
@@ -205,7 +201,6 @@ func TestHoverLinkReplacedInPlace(t *testing.T) {
 // changes, tells the app nothing as its body runs: OnHoverLink may write
 // a signal, which a component's body must not.
 func TestHoverLinkViewMadeAgain(t *testing.T) {
-	loadLib(t)
 	preview := ui.NewSignal("")
 	term, err := New(Options{Conn: newPipe(), OnHoverLink: func(link string, _ bool, _ ui.Rect) { preview.Set(link) }})
 	if err != nil {

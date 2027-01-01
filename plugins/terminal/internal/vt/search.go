@@ -1,27 +1,11 @@
 package vt
 
 import (
-	"runtime"
-	"unsafe"
+	"slices"
+	"unicode/utf8"
 )
 
-// Search options and data (GhosttySearchOption, GhosttySearchData).
-const (
-	searchOptNeedle       = 0
-	searchOptSelectNext   = 1
-	searchOptSelectPrev   = 2
-	searchOptSelectScroll = 3
-
-	searchScrollNone = 1
-
-	searchDataStatus          = 0
-	searchDataTotal           = 2
-	searchDataSelectedIndex   = 3
-	searchDataSelectedMatch   = 4
-	searchDataViewportMatches = 6
-)
-
-// SearchStatus is how far a search went (GhosttySearchStatus).
+// SearchStatus is how far a search went.
 type SearchStatus int32
 
 const (
@@ -29,155 +13,299 @@ const (
 	SearchRunning SearchStatus = iota
 	// SearchFeedRequired: Feed must read the terminal first.
 	SearchFeedRequired
-	// SearchComplete: the search caught up with the terminal as of the
-	// last Feed.
+	// SearchComplete: the search caught up with the terminal as of the last Feed.
 	SearchComplete
 )
 
-// Search searches a terminal, its scrollback included, for text, as
-// Ghostty's find does: matches follow the screen as it changes, and the
-// screens as programs switch them. Matching is exact but for ASCII letters,
-// whose case it ignores.
+// Search searches a terminal, its scrollback included, for text: matches
+// follow the screen as it changes, and the screens as programs switch them.
+// Matching is exact except for ASCII letters, whose case it ignores.
 type Search struct {
-	h uintptr
-}
+	t        *Terminal
+	needle   []rune // ASCII-lowercased needle runes
+	rawText  string
+	status   SearchStatus
+	matches  []Selection // newest-first (index 0 = bottom-most / newest)
+	selected int         // -1 if none selected
 
-// selectionBuffer is a GhosttySelectionBuffer.
-type selectionBuffer struct {
-	ptr      *Selection
-	cap, len uintptr
+	// Incremental scan state.
+	lastGen    uint64
+	lastScreen uint8
+	scanRow    int // next row to scan (scanning bottom-to-top)
+	pending    []Selection
 }
 
 // NewSearch makes a search of t, which looks for nothing until SetText.
-// Selecting a match scrolls nothing: the caller shows it where it likes.
 func NewSearch(t *Terminal) (*Search, error) {
-	s := &Search{}
-	if err := result(call(fnSearchNew, 0, uintptr(unsafe.Pointer(&s.h)), t.h)); err != nil {
-		return nil, err
-	}
-	none := int32(searchScrollNone)
-	call(fnSearchSet, s.h, searchOptSelectScroll, uintptr(unsafe.Pointer(&none)))
-	return s, nil
+	return &Search{
+		t:        t,
+		status:   SearchComplete,
+		selected: -1,
+	}, nil
 }
 
-// Free frees the search, before or after its terminal.
+// Free frees the search.
 func (s *Search) Free() {
-	if s.h != 0 {
-		call(fnSearchFree, s.h)
-		s.h = 0
-	}
+	*s = Search{selected: -1, status: SearchComplete}
 }
 
 // SetText searches for text from scratch, or keeps the matches when it is
 // the text searched already; "" searches for nothing.
 func (s *Search) SetText(text string) {
-	b := []byte(text)
-	cs := cBytes(b)
-	call(fnSearchSet, s.h, searchOptNeedle, uintptr(unsafe.Pointer(&cs)))
-	runtime.KeepAlive(b)
+	if text == s.rawText {
+		return
+	}
+	s.rawText = text
+	s.matches = s.matches[:0]
+	s.pending = s.pending[:0]
+	s.selected = -1
+	if text == "" {
+		s.needle = nil
+		s.status = SearchComplete
+		return
+	}
+	s.needle = s.needle[:0]
+	for _, r := range text {
+		s.needle = append(s.needle, asciiLower(r))
+	}
+	s.lastGen = 0
+	s.status = SearchFeedRequired
 }
 
-// Feed reads what changed of the terminal, a bounded amount at a time.
-func (s *Search) Feed() { call(fnSearchFeed, s.h) }
+func asciiLower(r rune) rune {
+	if r >= 'A' && r <= 'Z' {
+		return r + ('a' - 'A')
+	}
+	return r
+}
 
-// Tick makes a bounded amount of progress, without the terminal.
+// Feed reads what changed of the terminal.
+func (s *Search) Feed() {
+	if s.t == nil || len(s.needle) == 0 {
+		s.status = SearchComplete
+		return
+	}
+	sc := s.t.active
+	if s.lastGen == s.t.renderGen && s.lastScreen == sc.rows.screenID && s.status == SearchComplete {
+		return
+	}
+	s.lastGen = s.t.renderGen
+	s.lastScreen = sc.rows.screenID
+	s.scanRow = sc.rows.len() - 1
+	s.pending = s.pending[:0]
+	if s.scanRow < 0 {
+		s.matches = s.matches[:0]
+		s.selected = -1
+		s.status = SearchComplete
+		return
+	}
+	s.status = SearchRunning
+}
+
+// Tick makes a bounded amount of progress.
 func (s *Search) Tick() SearchStatus {
-	st := SearchComplete
-	call(fnSearchTick, s.h, uintptr(unsafe.Pointer(&st)))
-	return st
+	if s.t == nil || len(s.needle) == 0 {
+		s.status = SearchComplete
+		return SearchComplete
+	}
+	sc := s.t.active
+	if s.lastGen != s.t.renderGen || s.lastScreen != sc.rows.screenID {
+		s.status = SearchFeedRequired
+		return SearchFeedRequired
+	}
+	if s.status != SearchRunning {
+		return s.status
+	}
+
+	const batchLines = 256
+	processed := 0
+	var lineRunes []rune
+	var lineRefs []GridRef
+
+	for s.scanRow >= 0 && processed < batchLines {
+		// Find logical line ending at s.scanRow.
+		endRow := s.scanRow
+		startRow := endRow
+		for startRow > 0 && sc.rows.at(startRow-1).wrap {
+			startRow--
+		}
+		s.scanRow = startRow - 1
+		processed++
+
+		// Extract runes and their GridRefs for logical line [startRow..endRow].
+		lineRunes = lineRunes[:0]
+		lineRefs = lineRefs[:0]
+		for y := startRow; y <= endRow; y++ {
+			r := sc.rows.at(y)
+			for x := range sc.cols {
+				c := r.cells[x]
+				w := c.wide()
+				if w == SpacerTail || w == SpacerHead {
+					continue
+				}
+				ref := GridRef{row: r, id: r.id, x: uint16(x), screenID: sc.rows.screenID}
+				if c.tag() == cellTagGrapheme {
+					if gs := r.graphemes[uint16(x)]; len(gs) > 0 {
+						for _, ru := range gs {
+							lineRunes = append(lineRunes, asciiLower(ru))
+							lineRefs = append(lineRefs, ref)
+						}
+						continue
+					}
+				}
+				cp := rune(0)
+				if c.tag() <= cellTagGrapheme {
+					cp = c.codepoint()
+				}
+				if cp == 0 {
+					cp = ' '
+				}
+				lineRunes = append(lineRunes, asciiLower(cp))
+				lineRefs = append(lineRefs, ref)
+			}
+		}
+
+		// Trim trailing spaces so we don't scan empty tails unless needle ends in space.
+		nLen := len(s.needle)
+		if len(lineRunes) < nLen {
+			continue
+		}
+
+		// Find all non-overlapping matches in this line, then append rightmost-first
+		// so s.pending stays in newest-first order.
+		var lineMatches []Selection
+		for pos := 0; pos <= len(lineRunes)-nLen; {
+			if slices.Equal(lineRunes[pos:pos+nLen], s.needle) {
+				startRef := lineRefs[pos]
+				endRef := lineRefs[pos+nLen-1]
+				// Include SpacerTail if match ends on a wide character.
+				if int(endRef.x)+1 < sc.cols && endRef.row.cells[endRef.x].wide() == WideChar {
+					endRef.x++
+				}
+				lineMatches = append(lineMatches, Selection{start: startRef, end: endRef})
+				pos += nLen
+			} else {
+				pos++
+			}
+		}
+		for i := len(lineMatches) - 1; i >= 0; i-- {
+			s.pending = append(s.pending, lineMatches[i])
+		}
+	}
+
+	if s.scanRow < 0 {
+		// Preserve previously selected match if still present.
+		var prevSel Selection
+		hadSel := s.selected >= 0 && s.selected < len(s.matches)
+		if hadSel {
+			prevSel = s.matches[s.selected]
+		}
+		s.matches = append(s.matches[:0], s.pending...)
+		s.pending = s.pending[:0]
+		if hadSel {
+			idx := -1
+			for i, m := range s.matches {
+				if m == prevSel {
+					idx = i
+					break
+				}
+			}
+			if idx >= 0 {
+				s.selected = idx
+			} else if len(s.matches) == 0 {
+				s.selected = -1
+			} else if s.selected >= len(s.matches) {
+				s.selected = len(s.matches) - 1
+			}
+		} else {
+			s.selected = -1
+		}
+		s.status = SearchComplete
+		return SearchComplete
+	}
+	return SearchRunning
 }
 
 // Status returns how far the search went.
-func (s *Search) Status() SearchStatus {
-	st := SearchComplete
-	call(fnSearchGet, s.h, searchDataStatus, uintptr(unsafe.Pointer(&st)))
-	return st
-}
+func (s *Search) Status() SearchStatus { return s.status }
 
 // Total returns how many matches the search found so far.
 func (s *Search) Total() int {
-	var n uintptr
-	call(fnSearchGet, s.h, searchDataTotal, uintptr(unsafe.Pointer(&n)))
-	return int(n)
+	if s.status == SearchRunning && len(s.matches) == 0 {
+		return len(s.pending)
+	}
+	return len(s.matches)
 }
 
 // Selected returns the index of the selected match, 0 the newest, and
-// reports whether one is.
+// reports whether one is selected.
 func (s *Search) Selected() (int, bool) {
-	var i uintptr
-	return int(i), ok(call(fnSearchGet, s.h, searchDataSelectedIndex, uintptr(unsafe.Pointer(&i))))
+	if s.selected < 0 || s.selected >= len(s.matches) {
+		return 0, false
+	}
+	return s.selected, true
 }
 
 // SelectedMatch returns the selected match.
 func (s *Search) SelectedMatch() (Selection, bool) {
-	m := Selection{size: unsafe.Sizeof(Selection{})}
-	return m, ok(call(fnSearchGet, s.h, searchDataSelectedMatch, uintptr(unsafe.Pointer(&m))))
+	if s.selected < 0 || s.selected >= len(s.matches) {
+		return Selection{}, false
+	}
+	return s.matches[s.selected], true
 }
 
 // Select selects the next match toward older output, or toward newer
-// output when back, wrapping around. It reports whether there was a match.
+// output when back, wrapping around.
 func (s *Search) Select(back bool) bool {
-	opt := uintptr(searchOptSelectNext)
+	n := len(s.matches)
+	if n == 0 {
+		s.selected = -1
+		return false
+	}
+	if s.selected < 0 {
+		if back {
+			s.selected = n - 1
+		} else {
+			s.selected = 0
+		}
+		return true
+	}
 	if back {
-		opt = searchOptSelectPrev
+		s.selected--
+		if s.selected < 0 {
+			s.selected = n - 1
+		}
+	} else {
+		s.selected++
+		if s.selected >= n {
+			s.selected = 0
+		}
 	}
-	return ok(call(fnSearchSet, s.h, opt, 0))
+	return true
 }
 
-// ViewportMatches returns the matches on the pages the viewport shows, as
-// of the last Feed, in buf's memory when it has room.
+// ViewportMatches returns the matches visible in the viewport, in buf's
+// memory when it has room.
 func (s *Search) ViewportMatches(buf []Selection) []Selection {
-	for {
-		buf = buf[:cap(buf)]
-		for i := range buf {
-			buf[i].size = unsafe.Sizeof(Selection{})
+	buf = buf[:0]
+	if s.t == nil || len(s.matches) == 0 {
+		return buf
+	}
+	sc := s.t.active
+	vpTop := sc.viewportTop()
+	vpEnd := vpTop + sc.rowsN - 1
+	for _, m := range s.matches {
+		y0, ok0 := sc.rows.indexOf(m.start.row, m.start.id)
+		y1, ok1 := sc.rows.indexOf(m.end.row, m.end.id)
+		if !ok0 || !ok1 {
+			continue
 		}
-		b := selectionBuffer{cap: uintptr(len(buf))}
-		if len(buf) > 0 {
-			b.ptr = &buf[0]
-		}
-		r := Result(int32(call(fnSearchGet, s.h, searchDataViewportMatches, uintptr(unsafe.Pointer(&b)))))
-		switch {
-		case r == success:
-			return buf[:b.len]
-		case r == OutOfSpace && int(b.len) > len(buf):
-			buf = make([]Selection, b.len)
-		default:
-			return buf[:0]
+		if y1 >= vpTop && y0 <= vpEnd {
+			buf = append(buf, m)
 		}
 	}
+	return buf
 }
 
-// ViewportPoint returns the column and the row of the viewport of a cell,
-// and reports whether the viewport shows it.
-func (t *Terminal) ViewportPoint(ref *GridRef) (x, y int, shown bool) {
-	return t.pointOf(ref, pointViewport)
-}
-
-// ScreenRow returns the row of a cell among those of the screen and its
-// scrollback, 0 the oldest, as ScrollToRow takes it.
-func (t *Terminal) ScreenRow(ref *GridRef) (int, bool) {
-	_, y, found := t.pointOf(ref, pointScreen)
-	return y, found
-}
-
-// GhosttyPointTag's coordinate systems.
-const (
-	pointViewport = 1
-	pointScreen   = 2
-)
-
-func (t *Terminal) pointOf(ref *GridRef, tag uintptr) (x, y int, found bool) {
-	var p struct {
-		x uint16
-		_ uint16
-		y uint32
-	}
-	if !ok(call(fnPointFromGridRef, t.h, uintptr(unsafe.Pointer(ref)), tag, uintptr(unsafe.Pointer(&p)))) {
-		return 0, 0, false
-	}
-	return int(p.x), int(p.y), true
-}
-
-// Ends returns the cells a selection starts and ends at.
-func (s *Selection) Ends() (start, end *GridRef) { return &s.start, &s.end }
+// Ensure utf8 import is used or remove if unneeded.
+var _ = utf8.RuneSelf

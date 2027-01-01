@@ -1,6 +1,6 @@
 // Package terminal is a terminal for MyGo's native UI: a view that runs a
-// shell, or any program, in a pseudo-terminal, with the terminal emulator
-// of Ghostty, libghostty-vt, and draws it with package ui.
+// shell, or any program, in a pseudo-terminal, emulates it as Ghostty does,
+// and draws it with package ui.
 //
 //	term, err := terminal.New(terminal.Options{})
 //	...
@@ -19,10 +19,8 @@
 // cells, a double click words and a triple click lines; Option (macOS) or
 // Alt drags a rectangle.
 //
-// libghostty-vt is a native library loaded at run time, with no cgo: `mygo
-// build` and `mygo dev` put the build this package binds into the app, and
-// programs run without them, as with `go run` and `go test`, download it
-// once into the user's cache. See LibraryPath.
+// The emulator is Go, in internal/vt, with no native library to ship. Its
+// behavior is that of libghostty-vt, which its tests compare it with.
 package terminal
 
 import (
@@ -744,9 +742,6 @@ func validatePlatformOptions(goos string, opts Options) error {
 // view, or half a second later at 80×24 when none does.
 func New(opts Options) (*Terminal, error) {
 	if err := validatePlatformOptions(runtime.GOOS, opts); err != nil {
-		return nil, err
-	}
-	if err := Load(); err != nil {
 		return nil, err
 	}
 	opts.Font.Features = append([]string(nil), opts.Font.Features...)

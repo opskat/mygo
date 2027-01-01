@@ -1,0 +1,19 @@
+[?1049h[>4;2m[?1h=[?2004h[?1004h[1;24r[?12h[?12l[22;2t[22;1t[27m[23m[29m[m[H[2J[?25l[24;1H"plugins/terminal/README.md" 83L, 3310B[2;1H▽[6n[2;1H  [3;1HPzz\[0%m[6n[3;1H           [1;1H[>c[1;1H# terminal[2;1H[K[3;1HA terminal for [MyGo](https://github.com/egoist/mygo) apps of native UI: a[3;75H[K[4;1Hview that runs the user's shell, or any program, in a pseudo-terminal, with
+[Ghostty](https://ghostty.org)'s terminal emulator, libghostty-vt, loaded
+at run time with no cgo.
+
+```go
+import ([10;9H"github.com/egoist/mygo/plugins/terminal"[11;9Hs "github.com/egoist/mygo/style"[12;9H"github.com/egoist/mygo/ui"
+)
+
+term, err := terminal.New(terminal.Options{})
+// ...
+mygo.NewWindow(mygo.WindowOptions{Title: "Terminal", Content: ui.View(func() {[18;9Hterminal.View(term).Style(s.Width(s.Fill), s.Height(s.Fill)).Focus()
+})})
+```
+
+## Links an app supplies[1;1H[?25h[?4m
+
+[?25l[24;70Hj[3;1H[24;70H [4;1H[?25h[?25lv[30m[48;5;248miew that runs the user's shell, or any program, in a pseudo-terminal, with [m[24;1H[1m-- VISUAL LINE --[m[24;18H[K[4;1H[?25h[?25l[30m[48;5;248mv
+[m[[30m[48;5;248mGhostty](https://ghostty.org)'s terminal emulator, libghostty-vt, loaded [?25h[?25l[m[24;70Hj[5;1H[24;70H3[6;1H[5;1H[30m[48;5;248m[
+[ma[30m[48;5;248mt run time with no cgo. [?25h[?25l[m[24;70H [6;1H[4;1Hview that runs the user's shell, or any program, in a pseudo-terminal, with[4;76H[K[5;1H[Ghostty](https://ghostty.org)'s terminal emulator, libghostty-vt, loaded[5;74H[K[6;2Ht run time with no cgo.[6;25H[K[24;1H[K[6;1H[?25h[?25l[24;1H:q![?2004l[>4;m[23;2t[23;1t[24;1H[K[24;1H[?1004l[?2004l[?1l>[?1049l[?25h[>4;m

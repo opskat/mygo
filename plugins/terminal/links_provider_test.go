@@ -45,7 +45,6 @@ func cellsIn(cols int, spans ...LinkSpan) []bool {
 // indent), HoveredLink reports its bounding box, and a click opens its
 // whole text.
 func TestLinkProviderIndentedContinuation(t *testing.T) {
-	loadLib(t)
 	const first = "/home/user/docs/01-project-"
 	const second = "notes.md"
 	const full = first + second
@@ -122,7 +121,6 @@ func TestLinkProviderIndentedContinuation(t *testing.T) {
 // with only invalid spans falls back to the built-in detection, giving the
 // same result as without LinkAt.
 func TestLinkProviderFallback(t *testing.T) {
-	loadLib(t)
 	const path = "src/app.go:12"
 	const url = "https://example.org/x"
 	const row = "see " + path + " or " + url
@@ -201,7 +199,6 @@ func TestLinkProviderFallback(t *testing.T) {
 // the callback, which runs with the terminal's lock held, without waiting
 // on the lock.
 func TestLinkScreenNoDeadlock(t *testing.T) {
-	loadLib(t)
 	var calls int
 	var cols, rows int
 	var text string
@@ -269,7 +266,6 @@ func TestLinkScreenNoDeadlock(t *testing.T) {
 // clipped, empty ranges are dropped and overlaps merged; a provider with
 // only invalid spans falls back to the built-in detection.
 func TestLinkProviderInvalidSpans(t *testing.T) {
-	loadLib(t)
 	term, err := New(Options{
 		Conn: newPipe(),
 		LinkAt: func(screen LinkScreen, col, row int) (Link, bool) {
@@ -345,7 +341,6 @@ func TestLinkProviderInvalidSpans(t *testing.T) {
 // TestLinkScreenWideCharacters: RowText gives each rune the column of its
 // cell, two cells for a wide character, as Terminal.RowText does.
 func TestLinkScreenWideCharacters(t *testing.T) {
-	loadLib(t)
 	var calls int
 	var text string
 	var cols []int
@@ -384,7 +379,6 @@ func TestLinkScreenWideCharacters(t *testing.T) {
 // opens as a URL with the system when OpenLink is unset, as a built-in one
 // does.
 func TestLinkProviderURLWithoutOpenLink(t *testing.T) {
-	loadLib(t)
 	const url = "https://example.org/provider"
 	term, err := New(Options{
 		Conn: newPipe(),

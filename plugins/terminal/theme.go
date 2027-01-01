@@ -1,3 +1,5 @@
+//go:generate go run ./internal/libbuild -themes
+
 package terminal
 
 import (

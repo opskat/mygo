@@ -14,7 +14,6 @@ import (
 )
 
 func TestShellStatusFromFeed(t *testing.T) {
-	loadLib(t)
 	var changes []ShellStatus
 	var term *Terminal
 	term, err := New(Options{Conn: newPipe(), OnShellStatus: func(status ShellStatus) {
@@ -80,7 +79,6 @@ func TestShellStatusWithZsh(t *testing.T) {
 	if err != nil {
 		t.Skip("zsh is not installed")
 	}
-	loadLib(t)
 	t.Setenv("SHELL", zsh)
 	config := t.TempDir()
 	// What startup files leave in $? is no command's result.

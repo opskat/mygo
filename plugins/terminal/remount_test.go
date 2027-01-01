@@ -13,7 +13,6 @@ import (
 // asking frames for the terminal's output: the old view's cleanup, which
 // runs after the new view took the terminal, must not stop the new one.
 func TestViewMadeAgainKeepsAskingFrames(t *testing.T) {
-	loadLib(t)
 	term, err := New(Options{Conn: newPipe()})
 	if err != nil {
 		t.Fatal(err)
@@ -60,7 +59,6 @@ func TestViewMadeAgainKeepsAskingFrames(t *testing.T) {
 // The old window has output waiting when it closes. Its post will never
 // run, so the new window must be able to ask for a frame of its own.
 func TestMoveTerminalWithRefreshPending(t *testing.T) {
-	loadLib(t)
 	term, err := New(Options{Conn: newPipe()})
 	if err != nil {
 		t.Fatal(err)
@@ -87,7 +85,6 @@ func TestMoveTerminalWithRefreshPending(t *testing.T) {
 // The terminal can outlive its last window. No frame will follow Close
 // to free the encoders and the selection gesture.
 func TestViewReleasesInputOnUnmount(t *testing.T) {
-	loadLib(t)
 	term, err := New(Options{Conn: newPipe()})
 	if err != nil {
 		t.Fatal(err)
@@ -114,7 +111,6 @@ func TestViewReleasesInputOnUnmount(t *testing.T) {
 // When the new window mounts first, disposing the old rows must not
 // detach the new ones from later repaints.
 func TestMoveTerminalBeforeOldWindowCloses(t *testing.T) {
-	loadLib(t)
 	term, err := New(Options{Conn: newPipe(), NoBlink: true})
 	if err != nil {
 		t.Fatal(err)

@@ -1,0 +1,13 @@
+[?1h=* [33md5c14626[m[33m ([m[1;36mHEAD -> [m[1;32mfeat/terminal-purego[m[33m, [m[1;32mfeat/webtext-metrics[m[33m)[m ui, internal/tex[m [33m[m[33m[m[1;36m[m[1;32m[m[33m[m[1;32m[m[33m[mt: make WebText lay text out as a browser does[m
+* [33mcd24f765[m ui: add Theme.CornerCurve for circular corners on macOS[m
+* [33m48ce37a8[m[33m ([m[1;32mfeat/antialiased-text[m[33m)[m ui: add Theme.TextRendering with WebKit-style[m [33m[m[33m[m[1;32m[m[33m[m antialiased text on macOS[m
+* [33mf9ef1518[m[33m ([m[1;31morigin/main[m[33m, [m[1;31morigin/HEAD[m[33m)[m fix(richtext): skip attachment decorations[m [33m[m[33m[m[1;31m[m[33m[m[1;31m[m[33m[m and stop leaking attachment attributes into typing (#5162)[m
+* [33m7feb3764[m fix(ui): keep virtual containers' height cache valid across row and w[m [33m[midth updates (#5159)[m
+* [33m389aa5f5[m fix(webview): have the keyboard follow the focus out of a page (#5158[m [33m[m)[m
+* [33me2a2af05[m fix(ui): defer GPU shader/canvas restore frames until prepareGPU fini[m [33m[mshes (#5156)[m
+* [33md4dd1d11[m[33m ([m[1;32mfix/webview-keyboard-follows-focus[m[33m, [m[1;32mexp/web-text[m[33m)[m fix(ui): keep pres[m [33m[m[33m[m[1;32m[m[33m[m[1;32m[m[33m[mses on a page sliding away from the one under it (#5153)[m
+* [33m52cdbc24[m fix(ui): scroll first inside what drags, also under a finger that res[m [33m[mted (#5151)[m
+* [33m6a93386a[m fix(ui/mobile): end a sheet's content in the window at every detent ([m [33m[m#5150)[m
+* [33meadb4151[m fix(ui): cancel a finger's press where the finger last was (#5152)[m
+* [33mcd360c15[m[33m ([m[1;32mmain[m[33m)[m fix(android): overlay BottomNavigationView in Tabs to prevent [m [33m[m[33m[m[1;32m[m[33m[mblack flash on HideTabs (#5125)[m
+* [33m3ed7612c[m fix(ui/mobile): hold a sheet pulled past its tallest detent below the[m :[K

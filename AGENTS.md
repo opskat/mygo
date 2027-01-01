@@ -88,7 +88,7 @@ go run ./examples/gallery                  # the native UI toolkit's tour
 go run ./examples/code-editor              # the code editor and the diff viewer (ui/editor)
 go run ./examples/markdown-chat            # Markdown replies streaming in (ui/markdown)
 go run ./examples/notes                    # the rich text editor (ui/richtext), in a notes app
-go run ./examples/terminal                 # a terminal (downloads libghostty-vt once)
+go run ./examples/terminal                 # a terminal
 go run ./examples/loading                  # loading.dev's 29 indicators (plugins/loading)
 go run ./examples/lottie                   # a Lottie animation, played in native UI (plugins/lottie)
 go run ./examples/permissionflow           # the system's permissions, asked for and guided to (plugins/permissionflow)
@@ -101,7 +101,7 @@ go run ./examples/screencapture            # a display or a window, taken and sh
 MYGO_SCREENCAPTURE=1 go test -run TestDevice ./plugins/screencapture   # real captures: asks for Screen Recording on macOS, through the portals on Linux
 go run ./cmd/mygo native build -target host examples/rust-native  # build a package's Rust/Zig library for go run and go test (cargo)
 go run ./cmd/mygo native build ./pkg       # its libraries for every platform, into mygo-plugin.json, ready to publish
-go generate ./plugins/terminal             # build libghostty-vt for every platform (with Zig), write Ghostty's themes
+go generate ./plugins/terminal             # write Ghostty's themes
 go generate ./internal/gpu/d3d11           # recompile the Direct3D shader (on Windows)
 go generate ./internal/gpu/metal           # recompile the Metal shader (on macOS, with Xcode)
 go generate ./internal/gpu/vulkan          # recompile the Vulkan shaders to SPIR-V (with glslangValidator)
@@ -150,11 +150,10 @@ Windows GUI tests need Windows with the WebView2 Runtime (a GitHub Actions
   package (`@mygo-plugins/<name>`) side by side, released with
   mygo-runtime's version. The updater plugin is Go only, its update
   window drawn in native UI (no webview). The terminal plugin is Go
-  only too, for native UI, with libghostty-vt loaded through purego. Its
-  `native/` (a Zig package pinning Ghostty's commit) is a native library
-  like any: `mygo-plugin.json` names its published builds (release assets
-  `libghostty-vt-<commit>`), each with the hash of its sources, and
-  `go generate` publishes new ones (`mygo native build`, with Zig 0.16.0).
+  only too, for native UI, its emulator included (`internal/vt`): it
+  behaves as libghostty-vt, which `go test -tags ghostty_oracle
+  ./plugins/terminal/internal/vt` downloads and compares it with, and
+  which apps do not contain.
   The SQLite plugin's SQLite is a native module,
   `plugins/sqlite/internal/sqlitecore`: Zig on desktops, which `mygo
   native build -target host` builds for its tests and `-upload`

@@ -61,7 +61,6 @@ func pngClaiming(w, h int) []byte {
 // PNGs of every kind decode to RGBA, and one that claims more pixels than
 // Ghostty takes is refused before it is decoded.
 func TestPNGLimits(t *testing.T) {
-	loadLib(t)
 	term, err := NewTerminal(20, 5, Effects{})
 	if err != nil {
 		t.Fatal(err)

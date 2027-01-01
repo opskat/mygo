@@ -36,7 +36,6 @@ func TestContrasted(t *testing.T) {
 // text takes it: Copilot CLI's input box, a light gray edged with half
 // blocks of that gray, showed dark bars on a white background.
 func TestMinimumContrastShapes(t *testing.T) {
-	loadLib(t)
 	light := &Theme{Foreground: style.RGB(0x20, 0x20, 0x20), Background: style.RGB(255, 255, 255)}
 	term, err := New(Options{Conn: newPipe(), Theme: light, MinimumContrast: 3})
 	if err != nil {

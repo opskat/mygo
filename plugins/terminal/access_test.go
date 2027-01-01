@@ -23,7 +23,6 @@ func field(t *testing.T, tt *tester, label string) ui.AccessInfo {
 // having first fed it feed.
 func accessTester(t *testing.T, feed string) (*Terminal, *tester) {
 	t.Helper()
-	loadLib(t)
 	term, err := New(Options{Conn: newPipe()})
 	if err != nil {
 		t.Fatal(err)
@@ -54,7 +53,6 @@ func TestAccessTextField(t *testing.T) {
 }
 
 func TestAccessCustomLabel(t *testing.T) {
-	loadLib(t)
 	term, err := New(Options{Conn: newPipe()})
 	if err != nil {
 		t.Fatal(err)
@@ -383,7 +381,6 @@ func TestAccessAnnounceResize(t *testing.T) {
 // TestAccessAnnounceStopsOnUnmount checks that a view gone before the rate
 // limit came says nothing.
 func TestAccessAnnounceStopsOnUnmount(t *testing.T) {
-	loadLib(t)
 	term, err := New(Options{Conn: newPipe()})
 	if err != nil {
 		t.Fatal(err)
@@ -412,7 +409,6 @@ func TestAccessAnnounceStopsOnUnmount(t *testing.T) {
 // TestAccessAnnounceCap checks that a telling of output longer than anyone
 // would listen reads only its newest runes.
 func TestAccessAnnounceCap(t *testing.T) {
-	loadLib(t)
 	term, err := New(Options{Conn: newPipe()})
 	if err != nil {
 		t.Fatal(err)
@@ -451,7 +447,6 @@ func TestAccessClosedTerminal(t *testing.T) {
 // program: what is typed and composed still goes to it, and the methods
 // still compose where the cursor is.
 func TestAccessAndTextInput(t *testing.T) {
-	loadLib(t)
 	conn := newPipe()
 	term, err := New(Options{Conn: conn})
 	if err != nil {
@@ -561,7 +556,6 @@ func TestAccessAnnounceStartsInAltScreen(t *testing.T) {
 // does not announce output written while hidden, and keeps announcing new
 // output after remount even when nothing arrived while hidden.
 func TestAccessAnnounceRemount(t *testing.T) {
-	loadLib(t)
 	term, err := New(Options{Conn: newPipe()})
 	if err != nil {
 		t.Fatal(err)

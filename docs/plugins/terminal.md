@@ -1,11 +1,9 @@
 # Terminal
 
 The terminal plugin is a terminal for apps of [native UI](../ui/README.md): a view
-that runs the user's shell, or any program, in a pseudo-terminal, with the
-terminal emulator of [Ghostty](https://ghostty.org), libghostty-vt. It is
-all Go, with no npm package: the emulator is a native library that the
-app loads at run time, with no cgo, and that `mygo build` and `mygo dev`
-put into the app.
+that runs the user's shell, or any program, in a pseudo-terminal. It is all
+Go, with no npm package and no native library: the terminal emulator
+behaves as that of [Ghostty](https://ghostty.org).
 
 ## Set up
 
@@ -652,7 +650,7 @@ selection-foreground = #1e1e2e
 ## Search
 
 `Search` searches the screen and the scrollback for text, as Ghostty's find
-does, with libghostty-vt's search: the matches are highlighted as they are
+does: the matches are highlighted as they are
 found, a frame's share of the scrollback at a time, and follow the output
 that comes; the newest is selected, and shown. Matching is exact but for the
 case of ASCII letters. `SearchNext` selects the next match toward older
@@ -915,56 +913,16 @@ OnNearTop: func() {
 },
 ```
 
-## The library
+## Platforms
 
-libghostty-vt is a native library of Ghostty, built for each platform from
-the version of Ghostty the plugin binds, and published with MyGo. The
-plugin's package names those builds and their SHA-256 in
-`mygo-plugin.json`, and the CLI puts the one of each platform into the
-apps it builds, among their resources, as
-`libghostty-vt.dylib`, `libghostty-vt.so` or `ghostty-vt.dll`: a macOS app
-signs it with the app, and a universal app gets both architectures in one
-file.
-
-A program not built by the CLI, as under `go run` and `go test`, downloads
-the library once into the user's cache (`<cache>/mygo/natives/`), where
-the CLI keeps those it downloads, and checks its SHA-256. Packaged apps
-never download it. `terminal.LibraryPath` returns the library a program
-loads, and `$MYGO_GHOSTTY_VT` names another library.
-
-<!-- repository-only:start -->
-
-To build libghostty-vt from Ghostty's sources:
-
-```sh
-git clone https://github.com/ghostty-org/ghostty && cd ghostty
-zig build -Demit-lib-vt -Doptimize=ReleaseFast
-MYGO_GHOSTTY_VT=$PWD/zig-out/lib/libghostty-vt.dylib go run ./examples/terminal
-```
-
-<!-- repository-only:end -->
-
-`terminal.Load` loads the library, which `New` does too: call it first to
-report a missing library before showing a window.
-
-The library runs on macOS 13 or later, as Ghostty does, so apps with a
-terminal set `minimumSystemVersion` to 13.0 or later; on Linux with glibc
-2.28 or later (Debian 10, Ubuntu 20.04), on x64 and arm64; on Windows
-10 1809 or later, whose ConPTY runs the program, on x64 and arm64; and on
-Android (arm64, x86_64) and iOS (arm64 device and simulator).
+The terminal runs wherever MyGo does. On Windows, a local program needs
+Windows 10 1809 or later, whose ConPTY runs it.
 
 ## Mobile (Android and iOS)
 
 Android and iOS do not run a local pseudo-terminal: pass `Options.Conn` to
 connect the terminal to a remote stream (such as SSH or a remote PTY). Calling
 `New` with `Conn == nil` on Android or iOS returns an error.
-
-`mygo build` and `mygo dev` bundle `libghostty-vt` automatically:
-- **Android**: staged into `jniLibs/<abi>/libghostty-vt.so` and loaded by
-  soname through the dynamic linker.
-- **iOS**: wrapped as `Frameworks/libghostty-vt.framework` (with `Info.plist`
-  and `MinimumOSVersion`), signed with the app, and loaded from the bundle's
-  `Frameworks` directory.
 
 ## Testing
 

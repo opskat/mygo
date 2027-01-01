@@ -31,7 +31,6 @@ func TestOutlivesHangup(t *testing.T) {
 // A terminal closed while its program starts ends the program as Close does
 // one that runs, also one that the hangup does not end.
 func TestCloseWhileStarting(t *testing.T) {
-	loadLib(t)
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -71,7 +70,6 @@ func TestCloseWhileStarting(t *testing.T) {
 // WaitClosed returns once the program of a closed terminal is gone, also one
 // that outlives the hangup, for an app that quits right after Close.
 func TestWaitClosed(t *testing.T) {
-	loadLib(t)
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -114,7 +112,6 @@ func TestWaitClosed(t *testing.T) {
 // Closing a terminal after its launch was claimed but before start runs
 // WaitClosed still waits for start to finish, and start never spawns a program.
 func TestCloseBeforeStart(t *testing.T) {
-	loadLib(t)
 	original := startPTY
 	defer func() { startPTY = original }()
 	startPTY = func(o pty.Options) (*pty.PTY, error) {

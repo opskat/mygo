@@ -1,6 +1,6 @@
 # 终端
 
-终端插件为[原生 UI](../ui/README.md) 应用提供终端：一个视图，在伪终端中运行用户的 shell 或任何程序，使用 [Ghostty](https://ghostty.org) 的终端模拟器 libghostty-vt。全部用 Go 写成，没有 npm 包：模拟器是一个原生库，应用在运行时加载它，无需 cgo，`mygo build` 和 `mygo dev` 会把它打包进应用。
+终端插件为[原生 UI](../ui/README.md) 应用提供终端：一个视图，在伪终端中运行用户的 shell 或任何程序。全部用 Go 写成，没有 npm 包，也没有原生库：终端模拟器的行为与 [Ghostty](https://ghostty.org) 一致。
 
 ## 设置
 
@@ -262,7 +262,7 @@ selection-foreground = #1e1e2e
 
 ## 搜索
 
-`Search` 在屏幕和回滚缓冲区中搜索文本，如同 Ghostty 的查找，使用 libghostty-vt 的搜索：匹配项在找到时高亮，每次处理回滚缓冲区中一帧的量，并跟随后续输出；最新的是选中项，并会显示出来。除 ASCII 字母的大小写外，匹配是精确的。`SearchNext` 向更旧的输出选择下一个匹配项，一直到回滚缓冲区中，`SearchPrevious` 则向更新的输出，两者都会回绕，并且除非匹配项已显示，否则会把它滚动到视图中央，避开边缘上的查找栏；`EndSearch`（或 `Search("")`）结束搜索。终端不绘制查找栏：应用绘制一个，并把 Ghostty 的按键绑定到这些方法，macOS 上是 Cmd+F、Cmd+G、Cmd+Shift+G 和 Escape。`OnSearch` 在主线程上告知搜索的进展，用于显示“1 of 3”：
+`Search` 在屏幕和回滚缓冲区中搜索文本，如同 Ghostty 的查找：匹配项在找到时高亮，每次处理回滚缓冲区中一帧的量，并跟随后续输出；最新的是选中项，并会显示出来。除 ASCII 字母的大小写外，匹配是精确的。`SearchNext` 向更旧的输出选择下一个匹配项，一直到回滚缓冲区中，`SearchPrevious` 则向更新的输出，两者都会回绕，并且除非匹配项已显示，否则会把它滚动到视图中央，避开边缘上的查找栏；`EndSearch`（或 `Search("")`）结束搜索。终端不绘制查找栏：应用绘制一个，并把 Ghostty 的按键绑定到这些方法，macOS 上是 Cmd+F、Cmd+G、Cmd+Shift+G 和 Escape。`OnSearch` 在主线程上告知搜索的进展，用于显示“1 of 3”：
 
 ```go
 term, err := terminal.New(terminal.Options{
@@ -355,27 +355,9 @@ OnNearTop: func() {
 },
 ```
 
-## 库
+## 平台
 
-libghostty-vt 是 Ghostty 的原生库，针对每个平台从插件绑定的 Ghostty 版本构建，并随 MyGo 发布。插件的包在 `mygo-plugin.json` 中列出这些构建及其 SHA-256，CLI 会把各平台对应的库放进它构建的应用的资源中，名为 `libghostty-vt.dylib`、`libghostty-vt.so` 或 `ghostty-vt.dll`：macOS 应用会用应用的身份给它签名，通用应用会在一个文件中得到两种架构。
-
-不由 CLI 构建的程序（如在 `go run` 和 `go test` 下）会把库下载一次到用户的缓存（`<cache>/mygo/natives/`），CLI 也把它下载的库保存在那里，并检查其 SHA-256。打包的应用从不下载它。`terminal.LibraryPath` 返回程序加载的库，`$MYGO_GHOSTTY_VT` 指定另一个库。
-
-<!-- repository-only:start -->
-
-要从 Ghostty 的源码构建 libghostty-vt：
-
-```sh
-git clone https://github.com/ghostty-org/ghostty && cd ghostty
-zig build -Demit-lib-vt -Doptimize=ReleaseFast
-MYGO_GHOSTTY_VT=$PWD/zig-out/lib/libghostty-vt.dylib go run ./examples/terminal
-```
-
-<!-- repository-only:end -->
-
-`terminal.Load` 加载库，`New` 也会这样做：先调用它以在显示窗口之前报告缺少的库。
-
-该库在 macOS 13 或更高版本上运行，如同 Ghostty，所以带终端的应用把 `minimumSystemVersion` 设为 13.0 或更高；在 Linux 上需要 glibc 2.28 或更高版本（Debian 10、Ubuntu 20.04），支持 x64 和 arm64；在 Windows 10 1809 或更高版本上，其 ConPTY 运行程序，支持 x64 和 arm64。
+MyGo 能运行的平台都能使用终端。在 Windows 上运行本地程序需要 Windows 10 1809 或更高版本，由其 ConPTY 运行。
 
 ## 测试
 

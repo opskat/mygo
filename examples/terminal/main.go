@@ -1,5 +1,5 @@
 // Terminal is a terminal app in native UI: the user's shell in a window,
-// with the terminal plugin, which emulates it with Ghostty's libghostty-vt.
+// with the terminal plugin, which emulates it as Ghostty does.
 // The window takes the shell's title and closes when the shell exits.
 //
 //	go run ./examples/terminal

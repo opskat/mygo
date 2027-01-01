@@ -1,6 +1,6 @@
-//go:build windows && (amd64 || arm64)
+//go:build ghostty_oracle && windows && (amd64 || arm64)
 
-package vt
+package ghostty
 
 import "syscall"
 

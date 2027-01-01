@@ -13,9 +13,6 @@ func BenchmarkOutput(b *testing.B) {
 }
 
 func benchmarkOutput(b *testing.B, opts Options) {
-	if err := Load(); err != nil {
-		b.Skip(err)
-	}
 	term, err := New(opts)
 	if err != nil {
 		b.Fatal(err)
@@ -35,9 +32,6 @@ func benchmarkOutput(b *testing.B, opts Options) {
 // BenchmarkProgramStatus measures observation on ordinary output, an
 // unchanged report, and one job progressing in a full set of records.
 func BenchmarkProgramStatus(b *testing.B) {
-	if err := Load(); err != nil {
-		b.Skip(err)
-	}
 	options := func() Options {
 		return Options{Conn: newPipe(), OnProgramStatus: func([]ProgramStatus) {}}
 	}
@@ -75,9 +69,6 @@ func BenchmarkProgramStatus(b *testing.B) {
 // BenchmarkFrame measures a frame of a 1600×1000 window whose every row
 // changed, as while a program scrolls.
 func BenchmarkFrame(b *testing.B) {
-	if err := Load(); err != nil {
-		b.Skip(err)
-	}
 	term, err := New(Options{Conn: newPipe()})
 	if err != nil {
 		b.Fatal(err)
@@ -102,9 +93,6 @@ func BenchmarkFrame(b *testing.B) {
 func BenchmarkScroll(b *testing.B) {
 	for _, n := range []int{1, 16} {
 		b.Run(fmt.Sprintf("lines=%d", n), func(b *testing.B) {
-			if err := Load(); err != nil {
-				b.Skip(err)
-			}
 			term, err := New(Options{Conn: newPipe()})
 			if err != nil {
 				b.Fatal(err)
@@ -133,9 +121,6 @@ func BenchmarkScroll(b *testing.B) {
 
 // BenchmarkRightClick measures a secondary click with the scrollback selected.
 func BenchmarkRightClick(b *testing.B) {
-	if err := Load(); err != nil {
-		b.Skip(err)
-	}
 	for _, tc := range []struct {
 		name   string
 		action RightClickAction

@@ -24,7 +24,6 @@ func kittyImage(id, w, h int, c style.Color, keys string) string {
 // over the text unless placed under it, and go when deleted: grok shows a
 // pasted image's preview so.
 func TestImages(t *testing.T) {
-	loadLib(t)
 	term, err := New(Options{Conn: newPipe(), Theme: LightTheme()})
 	if err != nil {
 		t.Fatal(err)
@@ -67,7 +66,6 @@ func TestImages(t *testing.T) {
 // Images sent as PNG (f=100), as grok sends a pasted image's preview,
 // decode and show.
 func TestImagePNG(t *testing.T) {
-	loadLib(t)
 	term, err := New(Options{Conn: newPipe(), Theme: LightTheme()})
 	if err != nil {
 		t.Fatal(err)

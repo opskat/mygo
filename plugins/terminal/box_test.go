@@ -9,7 +9,6 @@ import (
 // height of 1.22 the font's caps fell short of the prompt's background
 // (kero#210).
 func TestPowerlineRoundedCaps(t *testing.T) {
-	loadLib(t)
 	term, err := New(Options{Conn: newPipe(), Theme: LightTheme(), Font: Font{LineHeight: 1.6}})
 	if err != nil {
 		t.Fatal(err)
@@ -59,7 +58,6 @@ func TestSextants(t *testing.T) {
 	if !drawn(0x1fb00) || !drawn(0x1fb3b) || drawn(0x1fb3c) {
 		t.Fatalf("drawn U+1FB00 %v, U+1FB3B %v, U+1FB3C %v", drawn(0x1fb00), drawn(0x1fb3b), drawn(0x1fb3c))
 	}
-	loadLib(t)
 	term, err := New(Options{Conn: newPipe(), Theme: LightTheme(), Font: Font{LineHeight: 1.6}})
 	if err != nil {
 		t.Fatal(err)

@@ -1,3 +1,5 @@
+//go:build ghostty_oracle
+
 // Package vt binds libghostty-vt, the terminal emulator of Ghostty, which
 // it loads at run time through purego: no cgo. It mirrors the structs of
 // the C API it passes, checks them against the layouts the library
@@ -7,7 +9,7 @@
 //
 // Nothing here is safe for concurrent use: callers serialize the calls on a
 // Terminal and on what is made from it.
-package vt
+package ghostty
 
 import (
 	"encoding/json/v2"

@@ -15,7 +15,6 @@ import (
 func report7501(body string) string { return "\x1b]7501;" + body + "\a" }
 
 func TestProgramStatusQuery(t *testing.T) {
-	loadLib(t)
 	const reply = "\x1b]7501;?:states=idle,working,done,blocked,error:kinds=permission,question,auth\x1b\\"
 	for _, enabled := range []bool{false, true} {
 		conn := newPipe()
@@ -57,7 +56,6 @@ func TestProgramStatusQuery(t *testing.T) {
 }
 
 func TestProgramStatusFromFeed(t *testing.T) {
-	loadLib(t)
 	var calls int
 	var last []ProgramStatus
 	var term *Terminal
@@ -120,7 +118,6 @@ func TestProgramStatusFromFeed(t *testing.T) {
 }
 
 func TestProgramStatusLifetime(t *testing.T) {
-	loadLib(t)
 	conn := newPipe()
 	var changes [][]ProgramStatus
 	term, err := New(Options{Conn: conn, OnProgramStatus: func(s []ProgramStatus) {
@@ -155,7 +152,6 @@ func TestProgramStatusLifetime(t *testing.T) {
 }
 
 func TestProgramStatusClaudeCode(t *testing.T) {
-	loadLib(t)
 	data, err := os.ReadFile("testdata/claude-code.vt")
 	if err != nil {
 		t.Fatal(err)
@@ -179,7 +175,6 @@ func TestProgramStatusCommand(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("uses sh")
 	}
-	loadLib(t)
 	var changes [][]ProgramStatus
 	term, err := New(Options{
 		Command:         []string{"sh", "-c", "printf '\\033]7501;state=working\\007\\033]7501;state=done:id=job\\007'"},
@@ -198,7 +193,6 @@ func TestProgramStatusCommand(t *testing.T) {
 }
 
 func TestProgramStatusLimits(t *testing.T) {
-	loadLib(t)
 	term, err := New(Options{Conn: newPipe(), OnProgramStatus: func([]ProgramStatus) {}})
 	if err != nil {
 		t.Fatal(err)
@@ -240,7 +234,6 @@ func TestProgramStatusLimits(t *testing.T) {
 }
 
 func TestProgramStatusSequenceLength(t *testing.T) {
-	loadLib(t)
 	term, err := New(Options{Conn: newPipe(), OnProgramStatus: func([]ProgramStatus) {}})
 	if err != nil {
 		t.Fatal(err)
@@ -262,7 +255,6 @@ func TestProgramStatusSequenceLength(t *testing.T) {
 }
 
 func TestProgramStatusWithShell(t *testing.T) {
-	loadLib(t)
 	conn := newPipe()
 	var calls int
 	term, err := New(Options{Conn: conn, ShellIntegration: true, OnProgramStatus: func([]ProgramStatus) { calls++ }})
@@ -287,7 +279,6 @@ func TestProgramStatusWithShell(t *testing.T) {
 }
 
 func TestProgramStatusReentrantFeed(t *testing.T) {
-	loadLib(t)
 	var term *Terminal
 	var changes [][]ProgramStatus
 	term, err := New(Options{

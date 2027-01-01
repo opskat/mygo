@@ -281,9 +281,7 @@ export default defineConfig({
 
 ### Native libraries of packages
 
-A Go package that loads a native library with purego, as the
-[terminal plugin](plugins/terminal.md) loads libghostty-vt, names its
-builds in a `mygo-plugin.json` next to its sources, with a file per
+A Go package that loads a native library with purego names its builds in a `mygo-plugin.json` next to its sources, with a file per
 platform, where to download it and its SHA-256:
 
 ```json

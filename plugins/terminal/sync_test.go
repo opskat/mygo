@@ -9,7 +9,6 @@ import (
 // cursor hidden, has the update shown after a second all the same: the view
 // asks for the frame that lets it go, as no blink, output or input will.
 func TestSynchronizedUpdateShowsAfterASecondWithoutOutput(t *testing.T) {
-	loadLib(t)
 	term, err := New(Options{Conn: newPipe(), NoBlink: true})
 	if err != nil {
 		t.Fatal(err)

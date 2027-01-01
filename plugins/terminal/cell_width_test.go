@@ -12,7 +12,6 @@ import (
 )
 
 func TestCellWidthLiveGrid(t *testing.T) {
-	loadLib(t)
 	if err := ui.RegisterFont(gomono.TTF, "MyGo Cell Width Mono"); err != nil {
 		t.Fatal(err)
 	}
@@ -76,7 +75,6 @@ func TestCellWidthLiveGrid(t *testing.T) {
 // Glyphs too wide for a cell shrink to the cell the font's own advance
 // makes, so that wider columns space them out without enlarging them.
 func TestCellWidthKeepsFittedGlyphs(t *testing.T) {
-	loadLib(t)
 	if err := ui.RegisterFont(goregular.TTF, "MyGo Cell Width Sans"); err != nil {
 		t.Fatal(err)
 	}
@@ -114,7 +112,6 @@ func TestCellWidthKeepsFittedGlyphs(t *testing.T) {
 // A glyph that shrinks to fit its cell stays in the middle of the line,
 // where it would be at its own size, rather than sink to the baseline.
 func TestCellWidthShrinksToTheMiddle(t *testing.T) {
-	loadLib(t)
 	if err := ui.RegisterFont(goregular.TTF, "MyGo Cell Width Sans"); err != nil {
 		t.Fatal(err)
 	}

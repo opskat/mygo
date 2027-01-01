@@ -1,15 +1,17 @@
 // Libbuild builds libghostty-vt for every platform MyGo supports from
 // Ghostty's sources at a commit, with Zig (the version Ghostty asks for),
-// and writes mygo-plugin.json, which names the files and their SHA-256 for
-// the CLI and the terminal package, and ghostty_themes.go, the themes that
-// Ghostty ships:
+// for the tests that compare the terminal's emulator with it, and writes
+// internal/ghostty/manifest.json, which names the files and their SHA-256,
+// and ghostty_themes.go, the themes that Ghostty ships. Run it in
+// plugins/terminal:
 //
-//	go generate ./plugins/terminal
+//	go run ./internal/libbuild
 //
-// With -themes, it only writes the themes, which needs no Zig.
+// With -themes, as go generate runs it, it only writes the themes, which
+// needs no Zig.
 //
 // The files go into plugins/terminal/build, to publish as the assets of the
-// release libghostty-vt-<commit>-<patches>, which mygo-plugin.json points at:
+// release libghostty-vt-<commit>-<patches>, which the manifest points at:
 //
 //	gh release create libghostty-vt-<commit>-<patches> plugins/terminal/build/* --latest=false ...
 //
@@ -142,10 +144,10 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	if err := os.WriteFile("mygo-plugin.json", append(data, '\n'), 0o644); err != nil {
+	if err := os.WriteFile("internal/ghostty/manifest.json", append(data, '\n'), 0o644); err != nil {
 		log.Fatal(err)
 	}
-	log.Printf("wrote mygo-plugin.json; publish %s as the assets of %s", *out, *release)
+	log.Printf("wrote internal/ghostty/manifest.json; publish %s as the assets of %s", *out, *release)
 	writeThemes(*src)
 }
 

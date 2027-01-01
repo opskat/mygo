@@ -1,101 +1,249 @@
 package vt
 
-import (
-	"fmt"
-	"strconv"
-	"strings"
-	"unsafe"
-)
-
-// RenderState is a GhosttyRenderState: what a frame draws of a terminal,
-// copied from it by an update, with the rows that changed since the last
-// frame marked dirty.
-type RenderState struct {
-	h     uintptr
-	rows  uintptr // the row iterator
-	cells uintptr // the cells of the iterator's row
-	// raw holds the cells of the row read last.
-	raw []Cell
-	// cell is the style CellStyle reads into, taken each call.
-	cell style
-	// The row reads' places, as cell is the style's. A row is asked of
-	// several times over on a frame's path — the paint walks the rows,
-	// the scrollback's mirror reads them — and what a read lands in a
-	// local, the call's pointer moves to the heap at every read; what it
-	// lands here takes no room. args is those reads' arguments, which a
-	// call of discrete ones builds its slice anew for, every read: the
-	// pointers it holds name fields of this state, which outlives the
-	// call. One caller's at a time, as cell is: the paint holds the
-	// update, and the mirrors own their state.
-	bit    bool   // a row's one-bit answers: dirty, wrapped
-	handle uint64 // the row's handle, its parts are asked of
-	prompt RowPrompt
-	id     RowID
-	sel    rowSelection
-	view   cellsView
-	args   [3]uintptr
+// renderRowSnapshot holds a copied row inside RenderState, reusing slice
+// backing memory across updates so steady-state frames allocate nothing.
+type renderRowSnapshot struct {
+	id        uint64
+	dirtyGen  uint64
+	dirty     bool
+	wrap      bool
+	prompt    RowPrompt
+	cells     []packedCell
+	graphemes map[uint16][]rune
+	hasSel    bool
+	selStart  int
+	selEnd    int
 }
 
-// Render state data (GhosttyRenderStateData and its row and cell kinds).
-const (
-	rsDataCols        = 1
-	rsDataRows        = 2
-	rsDataDirty       = 3
-	rsDataRowIterator = 4
-	rsDataCursor      = 18
-	rsDataColors      = 19
+// RenderState is a snapshot of what a frame draws of a terminal, copied from
+// it by BeginUpdate/Update, with changed rows marked dirty.
+type RenderState struct {
+	cols, rows int
+	dirty      Dirty
+	colors     Colors
+	cursor     Cursor
 
-	rowDataDirty     = 1
-	rowDataRaw       = 2
-	rowDataCells     = 3
-	rowDataSelection = 4
-	rowDataCellsRaw  = 5
-	rowDataID        = 7
+	snapRows []renderRowSnapshot
+	styles   []Style
+	cellBuf  []Cell
 
-	cellDataStyle        = 2
-	cellDataGraphemesLen = 3
-	cellDataGraphemesBuf = 4
-)
+	// Iterator state.
+	iterIdx int
+
+	// Change detection against the last update of the same terminal.
+	lastTerm   *Terminal
+	lastGen    uint64
+	lastScreen uint8
+	lastVP     int
+	lastRevVid bool
+}
 
 // NewRenderState makes an empty render state.
 func NewRenderState() (*RenderState, error) {
-	r := &RenderState{}
-	if err := result(call(fnRenderStateNew, 0, uintptr(unsafe.Pointer(&r.h)))); err != nil {
-		return nil, err
-	}
-	if err := result(call(fnRowIteratorNew, 0, uintptr(unsafe.Pointer(&r.rows)))); err != nil {
-		r.Free()
-		return nil, err
-	}
-	if err := result(call(fnRowCellsNew, 0, uintptr(unsafe.Pointer(&r.cells)))); err != nil {
-		r.Free()
-		return nil, err
-	}
-	return r, nil
+	return &RenderState{iterIdx: -1}, nil
 }
 
-// Free frees the render state.
+// Free releases the render state.
 func (r *RenderState) Free() {
-	if r.cells != 0 {
-		call(fnRowCellsFree, r.cells)
-	}
-	if r.rows != 0 {
-		call(fnRowIteratorFree, r.rows)
-	}
-	if r.h != 0 {
-		call(fnRenderStateFree, r.h)
-	}
-	*r = RenderState{}
+	*r = RenderState{iterIdx: -1}
 }
 
 // BeginUpdate copies the terminal's state, the only step that needs the
 // terminal; EndUpdate finishes the update without it.
 func (r *RenderState) BeginUpdate(t *Terminal) error {
-	return result(call(fnRenderStateBeginUpdate, r.h, t.h))
+	s := t.active
+	vpTop := s.viewportTop()
+	revVid := t.modes.get(modeReverseVideo)
+
+	// Fast path: nothing in the terminal changed since our last update.
+	if r.lastTerm == t && r.lastGen == t.renderGen && r.lastScreen == s.rows.screenID &&
+		r.lastVP == vpTop && r.lastRevVid == revVid && r.cols == s.cols && r.rows == s.rowsN && !t.fullDirty {
+		return nil
+	}
+
+	full := r.lastTerm != t || r.cols != s.cols || r.rows != s.rowsN ||
+		r.lastScreen != s.rows.screenID || r.lastVP != vpTop || r.lastRevVid != revVid || t.fullDirty
+
+	r.cols = s.cols
+	r.rows = s.rowsN
+	r.lastTerm = t
+	r.lastGen = t.renderGen
+	r.lastScreen = s.rows.screenID
+	r.lastVP = vpTop
+	r.lastRevVid = revVid
+	t.fullDirty = false
+
+	// Colors.
+	fg, hasFg := t.effectiveFg()
+	if !hasFg {
+		fg = RGB{255, 255, 255}
+	}
+	bg, hasBg := t.effectiveBg()
+	if !hasBg {
+		bg = RGB{0, 0, 0}
+	}
+	if revVid {
+		fg, bg = bg, fg
+	}
+	curC, hasCurC := t.effectiveCursorColor()
+	r.colors.Foreground = fg
+	r.colors.Background = bg
+	r.colors.Cursor = curC
+	r.colors.HasCursor = hasCurC
+	for i := range 256 {
+		r.colors.Palette[i] = t.effectivePalette(i)
+	}
+
+	// Cursor.
+	curAbsY := s.activeTop() + s.cursor.y
+	curVP := curAbsY - vpTop
+	inView := curVP >= 0 && curVP < s.rowsN
+	wideTail := false
+	if inView && s.cursor.x < s.cols {
+		if row := s.rows.at(curAbsY); row.cells[s.cursor.x].wide() == SpacerTail {
+			wideTail = true
+		}
+	}
+	cStyle := t.defaultCursorStyle
+	cBlink := t.defaultCursorBlink
+	if t.cursorStyleOverride {
+		cStyle = t.cursorStyle
+	}
+	if t.cursorBlinkOverride {
+		cBlink = t.cursorBlinking
+	}
+	newCursor := Cursor{
+		InView:   inView,
+		X:        s.cursor.x,
+		Y:        curVP,
+		WideTail: wideTail,
+		Visible:  t.modes.get(ModeCursorVisible),
+		Blinking: cBlink,
+		Style:    cStyle,
+	}
+	cursorChanged := newCursor != r.cursor
+	r.cursor = newCursor
+
+	// Copy style table (reusing backing array).
+	if cap(r.styles) < len(t.styles.styles) {
+		r.styles = make([]Style, len(t.styles.styles))
+	} else {
+		r.styles = r.styles[:len(t.styles.styles)]
+	}
+	copy(r.styles, t.styles.styles)
+
+	// Prepare selection bounds in screen-absolute coordinates.
+	selValid := false
+	var selY0, selX0, selY1, selX1 int
+	var selRect bool
+	if t.hasSel && t.sel.start.screenID == s.rows.screenID && t.sel.end.screenID == s.rows.screenID {
+		y0, ok0 := s.rows.indexOf(t.sel.start.row, t.sel.start.id)
+		y1, ok1 := s.rows.indexOf(t.sel.end.row, t.sel.end.id)
+		if ok0 && ok1 {
+			selValid = true
+			selRect = t.sel.rectangle
+			x0, x1 := int(t.sel.start.x), int(t.sel.end.x)
+			if selRect {
+				if y0 > y1 {
+					y0, y1 = y1, y0
+				}
+				if x0 > x1 {
+					x0, x1 = x1, x0
+				}
+			} else if y0 > y1 || (y0 == y1 && x0 > x1) {
+				y0, y1 = y1, y0
+				x0, x1 = x1, x0
+			}
+			selY0, selX0, selY1, selX1 = y0, x0, y1, x1
+		}
+	}
+
+	// Ensure snapshot rows slice has enough slots.
+	if cap(r.snapRows) < s.rowsN {
+		ns := make([]renderRowSnapshot, s.rowsN)
+		copy(ns, r.snapRows)
+		r.snapRows = ns
+	} else {
+		r.snapRows = r.snapRows[:s.rowsN]
+	}
+
+	anyDirty := full || cursorChanged
+	for y := range s.rowsN {
+		absY := vpTop + y
+		src := s.rows.at(absY)
+		dst := &r.snapRows[y]
+
+		// Compute row selection range.
+		var rowHasSel bool
+		var rowSelA, rowSelB int
+		if selValid && absY >= selY0 && absY <= selY1 {
+			rowHasSel = true
+			if selRect {
+				rowSelA, rowSelB = selX0, selX1
+			} else {
+				rowSelA = 0
+				rowSelB = s.cols - 1
+				if absY == selY0 {
+					rowSelA = selX0
+				}
+				if absY == selY1 {
+					rowSelB = selX1
+				}
+			}
+			rowSelA = max(0, min(rowSelA, s.cols-1))
+			rowSelB = max(0, min(rowSelB, s.cols-1))
+		}
+
+		sameRow := !full && dst.id == src.id && dst.dirtyGen == src.dirtyGen &&
+			dst.wrap == src.wrap && dst.prompt == src.prompt &&
+			dst.hasSel == rowHasSel && (!rowHasSel || (dst.selStart == rowSelA && dst.selEnd == rowSelB)) &&
+			len(dst.cells) == s.cols
+
+		if sameRow {
+			continue
+		}
+
+		dst.id = src.id
+		dst.dirtyGen = src.dirtyGen
+		dst.dirty = true
+		dst.wrap = src.wrap
+		dst.prompt = src.prompt
+		dst.hasSel = rowHasSel
+		dst.selStart = rowSelA
+		dst.selEnd = rowSelB
+		if cap(dst.cells) < s.cols {
+			dst.cells = make([]packedCell, s.cols)
+		} else {
+			dst.cells = dst.cells[:s.cols]
+		}
+		copy(dst.cells, src.cells[:s.cols])
+		if len(src.graphemes) == 0 {
+			if dst.graphemes != nil {
+				clear(dst.graphemes)
+			}
+		} else {
+			if dst.graphemes == nil {
+				dst.graphemes = make(map[uint16][]rune, len(src.graphemes))
+			} else {
+				clear(dst.graphemes)
+			}
+			for k, v := range src.graphemes {
+				dst.graphemes[k] = append([]rune(nil), v...)
+			}
+		}
+		anyDirty = true
+	}
+
+	if full {
+		r.dirty = Full
+	} else if anyDirty && r.dirty == Clean {
+		r.dirty = Partial
+	}
+	return nil
 }
 
 // EndUpdate finishes the update BeginUpdate started.
-func (r *RenderState) EndUpdate() { call(fnRenderStateEndUpdate, r.h) }
+func (r *RenderState) EndUpdate() {}
 
 // Update updates the render state from the terminal in one step.
 func (r *RenderState) Update(t *Terminal) error {
@@ -107,311 +255,124 @@ func (r *RenderState) Update(t *Terminal) error {
 }
 
 // Clean marks everything drawn.
-func (r *RenderState) Clean() { call(fnRenderStateClean, r.h) }
-
-func (r *RenderState) get(data int, out unsafe.Pointer) error {
-	return result(call(fnRenderStateGet, r.h, uintptr(data), uintptr(out)))
-}
-
-// Dirty is how much of a frame changed.
-type Dirty int32
-
-const (
-	Clean Dirty = iota
-	Partial
-	Full
-)
-
-// Dirty reports how much changed since the last Clean.
-func (r *RenderState) Dirty() Dirty {
-	var d Dirty
-	r.get(rsDataDirty, unsafe.Pointer(&d))
-	return d
-}
-
-// Size returns the size of the viewport in cells.
-func (r *RenderState) Size() (cols, rows int) {
-	var c, rr uint16
-	r.get(rsDataCols, unsafe.Pointer(&c))
-	r.get(rsDataRows, unsafe.Pointer(&rr))
-	return int(c), int(rr)
-}
-
-// Colors are the colors of a frame: those programs set, else the defaults.
-type Colors struct {
-	Background, Foreground RGB
-	// Cursor is the cursor's color when HasCursor is set; it takes the
-	// text's otherwise.
-	Cursor    RGB
-	HasCursor bool
-	Palette   [256]RGB
-}
-
-// Colors returns the colors of the frame.
-func (r *RenderState) Colors() Colors {
-	c := renderColors{size: unsafe.Sizeof(renderColors{})}
-	r.get(rsDataColors, unsafe.Pointer(&c))
-	return Colors{Background: c.background, Foreground: c.foreground, Cursor: c.cursor, HasCursor: c.cursorHasValue, Palette: c.palette}
-}
-
-// Cursor is the cursor of a frame.
-type Cursor struct {
-	// InView reports that the cursor is in the viewport, at column X of
-	// row Y; WideTail that it is on the second half of a wide character.
-	InView   bool
-	X, Y     int
-	WideTail bool
-	// Visible reports that programs show the cursor, Blinking that it
-	// blinks, Password that the program reads a password.
-	Visible, Blinking, Password bool
-	Style                       CursorStyle
-}
-
-// Cursor returns the cursor of the frame.
-func (r *RenderState) Cursor() Cursor {
-	c := renderCursor{size: unsafe.Sizeof(renderCursor{})}
-	r.get(rsDataCursor, unsafe.Pointer(&c))
-	return Cursor{
-		InView: c.viewportHasValue, X: int(c.viewportX), Y: int(c.viewportY), WideTail: c.wideTail,
-		Visible: c.visible, Blinking: c.blinking, Password: c.passwordInput, Style: CursorStyle(c.visualStyle),
+func (r *RenderState) Clean() {
+	r.dirty = Clean
+	for i := range r.snapRows {
+		r.snapRows[i].dirty = false
 	}
 }
 
-// Rows starts going through the rows of the frame, top to bottom, with
-// NextRow.
-func (r *RenderState) Rows() { r.get(rsDataRowIterator, unsafe.Pointer(&r.rows)) }
+// Dirty reports how much changed since the last Clean.
+func (r *RenderState) Dirty() Dirty { return r.dirty }
+
+// Size returns the size of the viewport in cells.
+func (r *RenderState) Size() (cols, rows int) { return r.cols, r.rows }
+
+// Colors returns the colors of the frame.
+func (r *RenderState) Colors() Colors { return r.colors }
+
+// Cursor returns the cursor of the frame.
+func (r *RenderState) Cursor() Cursor { return r.cursor }
+
+// Rows starts going through the rows of the frame, top to bottom.
+func (r *RenderState) Rows() { r.iterIdx = -1 }
 
 // NextRow moves to the next row, and reports whether there is one.
 func (r *RenderState) NextRow() bool {
-	r.args[0] = r.rows
-	return cbool(callv(fnRowIteratorNext, r.args[:1]))
+	r.iterIdx++
+	return r.iterIdx < len(r.snapRows)
 }
 
-func (r *RenderState) rowGet(data int, out unsafe.Pointer) bool {
-	r.args[0], r.args[1], r.args[2] = r.rows, uintptr(data), uintptr(out)
-	return ok(callv(fnRowGet, r.args[:3]))
-}
-
-// rowDataAsk asks the row's handle for one of the things fnRowData
-// answers of it: whether it wraps, its prompt.
-func (r *RenderState) rowDataAsk(handle uint64, data int, out unsafe.Pointer) bool {
-	r.args[0], r.args[1], r.args[2] = uintptr(handle), uintptr(data), uintptr(out)
-	return ok(callv(fnRowData, r.args[:3]))
+func (r *RenderState) curRow() *renderRowSnapshot {
+	if r.iterIdx < 0 || r.iterIdx >= len(r.snapRows) {
+		return nil
+	}
+	return &r.snapRows[r.iterIdx]
 }
 
 // RowDirty reports whether the row changed since the last Clean.
 func (r *RenderState) RowDirty() bool {
-	return r.rowGet(rowDataDirty, unsafe.Pointer(&r.bit)) && r.bit
+	if row := r.curRow(); row != nil {
+		return row.dirty
+	}
+	return false
 }
 
 // RowWrapped reports whether the row soft-wraps into the next.
 func (r *RenderState) RowWrapped() bool {
-	if !r.rowGet(rowDataRaw, unsafe.Pointer(&r.handle)) {
-		return false
+	if row := r.curRow(); row != nil {
+		return row.wrap
 	}
-	return r.rowDataAsk(r.handle, rowDataWrap, unsafe.Pointer(&r.bit)) && r.bit
+	return false
 }
 
 // RowPrompt returns how the row belongs to a shell's prompt.
 func (r *RenderState) RowPrompt() RowPrompt {
-	if !r.rowGet(rowDataRaw, unsafe.Pointer(&r.handle)) {
-		return NoPrompt
+	if row := r.curRow(); row != nil {
+		return row.prompt
 	}
-	r.prompt = NoPrompt
-	if !r.rowDataAsk(r.handle, rowDataSemanticPrompt, unsafe.Pointer(&r.prompt)) {
-		return NoPrompt
-	}
-	return r.prompt
+	return NoPrompt
 }
 
 // RowID returns the identity of the row, which it keeps as it scrolls.
 func (r *RenderState) RowID() RowID {
-	r.id = RowID{}
-	r.rowGet(rowDataID, unsafe.Pointer(&r.id))
-	return r.id
-}
-
-// RowSelection returns the selected columns of the row, from start to end
-// inclusive.
-func (r *RenderState) RowSelection() (start, end int, ok bool) {
-	r.sel = rowSelection{size: unsafe.Sizeof(rowSelection{})}
-	if !r.rowGet(rowDataSelection, unsafe.Pointer(&r.sel)) {
-		return 0, 0, false
+	if row := r.curRow(); row != nil {
+		return RowID{bits: [2]uint64{row.id, 0}}
 	}
-	return int(r.sel.startX), int(r.sel.endX), true
+	return RowID{}
 }
 
-// Wide is how wide a cell's character is.
-type Wide uint8
-
-const (
-	Narrow Wide = iota
-	// WideChar takes this cell and the next, a SpacerTail.
-	WideChar
-	SpacerTail
-	// SpacerHead ends a soft-wrapped row before a wide character that did
-	// not fit.
-	SpacerHead
-)
-
-// Cell is a cell of a row.
-type Cell struct {
-	// Codepoint is the character, 0 for none; Grapheme reports more
-	// codepoints after it (CellGraphemes).
-	Codepoint rune
-	Grapheme  bool
-	// Style identifies the cell's style (CellStyle) among the row's
-	// cells: 0 is the default.
-	Style     uint16
-	Wide      Wide
-	Hyperlink bool
-	// Background is the color of a cell without text whose background
-	// a program filled, when HasBackground; Palette tells that it is
-	// the palette's color of index Background.R.
-	Background    RGB
-	HasBackground bool
-	Palette       bool
+// RowSelection returns the selected columns of the row, inclusive.
+func (r *RenderState) RowSelection() (start, end int, ok bool) {
+	if row := r.curRow(); row != nil && row.hasSel {
+		return row.selStart, row.selEnd, true
+	}
+	return 0, 0, false
 }
 
 // RowCells returns the cells of the row, valid until the next update.
 func (r *RenderState) RowCells() []Cell {
-	r.view = cellsView{}
-	if !r.rowGet(rowDataCellsRaw, unsafe.Pointer(&r.view)) || r.view.ptr == 0 {
+	row := r.curRow()
+	if row == nil {
 		return nil
 	}
-	raw := unsafe.Slice((*uint64)(mem(r.view.ptr)), r.view.len)
-	r.raw = r.raw[:0]
-	for _, c := range raw {
-		var out Cell
-		switch cell.tag.of(c) {
-		case 0, 1: // a codepoint, of a grapheme cluster for 1
-			out.Codepoint = rune(cell.codepoint.of(c))
-			out.Grapheme = cell.tag.of(c) == 1
-		case 2:
-			out.HasBackground, out.Palette = true, true
-			out.Background.R = uint8(cell.paletteIndex.of(c))
-		case 3:
-			out.HasBackground = true
-			out.Background = RGB{uint8(cell.r.of(c)), uint8(cell.g.of(c)), uint8(cell.b.of(c))}
-		}
-		out.Style = uint16(cell.styleID.of(c))
-		out.Wide = Wide(cell.wide.of(c))
-		out.Hyperlink = cell.hyperlink.of(c) != 0
-		r.raw = append(r.raw, out)
+	n := len(row.cells)
+	if cap(r.cellBuf) < n {
+		r.cellBuf = make([]Cell, n)
+	} else {
+		r.cellBuf = r.cellBuf[:n]
 	}
-	// The cells of the row for the style and grapheme lookups.
-	r.rowGet(rowDataCells, unsafe.Pointer(&r.cells))
-	return r.raw
+	for i, c := range row.cells {
+		r.cellBuf[i] = c.toCell()
+	}
+	return r.cellBuf
 }
 
-// Color is the color of a style: none (the default), an index of the
-// palette, or an RGB color.
-type Color struct {
-	Kind  uint8 // 0 none, 1 palette, 2 RGB
-	Index uint8
-	RGB   RGB
-}
-
-func (c styleColor) color() Color {
-	switch c.tag {
-	case colorPalette:
-		return Color{Kind: 1, Index: c.value[0]}
-	case colorRGB:
-		return Color{Kind: 2, RGB: RGB{c.value[0], c.value[1], c.value[2]}}
-	}
-	return Color{}
-}
-
-// Underline styles.
-const (
-	UnderlineNone = iota
-	UnderlineSingle
-	UnderlineDouble
-	UnderlineCurly
-	UnderlineDotted
-	UnderlineDashed
-)
-
-// Style is how a cell's text shows.
-type Style struct {
-	FG, BG, UnderlineColor                                                  Color
-	Bold, Italic, Faint, Blink, Inverse, Invisible, Strikethrough, Overline bool
-	Underline                                                               int
-}
-
-// SGR returns the SGR sequence that sets the style from none.
-func (s Style) SGR() string {
-	p := []string{"0"}
-	add := func(on bool, code string) {
-		if on {
-			p = append(p, code)
-		}
-	}
-	add(s.Bold, "1")
-	add(s.Faint, "2")
-	add(s.Italic, "3")
-	switch s.Underline {
-	case UnderlineNone:
-	case UnderlineSingle:
-		p = append(p, "4")
-	default:
-		p = append(p, "4:"+strconv.Itoa(s.Underline))
-	}
-	add(s.Blink, "5")
-	add(s.Inverse, "7")
-	add(s.Invisible, "8")
-	add(s.Strikethrough, "9")
-	add(s.Overline, "53")
-	for _, c := range []struct {
-		c    Color
-		base string
-	}{{s.FG, "38"}, {s.BG, "48"}, {s.UnderlineColor, "58"}} {
-		switch c.c.Kind {
-		case 1:
-			p = append(p, c.base+":5:"+strconv.Itoa(int(c.c.Index)))
-		case 2:
-			p = append(p, fmt.Sprintf("%s:2::%d:%d:%d", c.base, c.c.RGB.R, c.c.RGB.G, c.c.RGB.B))
-		}
-	}
-	return "\x1b[" + strings.Join(p, ";") + "m"
-}
-
-// CellStyle returns the style of cell x of the row RowCells read.
+// CellStyle returns the style of cell x of the current row.
 func (r *RenderState) CellStyle(x int) Style {
-	// The style the read goes into is the state's own, not one of the
-	// call's: what a frame paints reads a cell's style once for every
-	// cell whose style it has not seen, and the read's copy would be
-	// heap space every time, for what goes into the pointer the FFI
-	// takes. One call reads it at a time: the paint holds the
-	// terminal's update for the whole pass, and a mirror keeps a state
-	// of its own.
-	s := &r.cell
-	*s = style{size: unsafe.Sizeof(style{})}
-	if ok(call(fnRowCellsSelect, r.cells, uintptr(x))) {
-		call(fnRowCellsGet, r.cells, cellDataStyle, uintptr(unsafe.Pointer(s)))
+	row := r.curRow()
+	if row == nil || x < 0 || x >= len(row.cells) {
+		return Style{}
 	}
-	return Style{
-		FG: s.fg.color(), BG: s.bg.color(), UnderlineColor: s.underlineColor.color(),
-		Bold: s.bold, Italic: s.italic, Faint: s.faint, Blink: s.blink, Inverse: s.inverse,
-		Invisible: s.invisible, Strikethrough: s.strikethrough, Overline: s.overline, Underline: int(s.underline),
+	sid := int(row.cells[x].styleID())
+	if sid > 0 && sid < len(r.styles) {
+		return r.styles[sid]
 	}
+	return Style{}
 }
 
-// CellGraphemes appends the codepoints of cell x of the row RowCells read
-// to buf.
+// CellGraphemes appends the codepoints of cell x of the current row to buf.
 func (r *RenderState) CellGraphemes(x int, buf []rune) []rune {
-	if !ok(call(fnRowCellsSelect, r.cells, uintptr(x))) {
+	row := r.curRow()
+	if row == nil || x < 0 || x >= len(row.cells) {
 		return buf
 	}
-	var n uint32
-	call(fnRowCellsGet, r.cells, cellDataGraphemesLen, uintptr(unsafe.Pointer(&n)))
-	if n == 0 {
-		return buf
+	if gs := row.graphemes[uint16(x)]; len(gs) > 0 {
+		return append(buf, gs...)
 	}
-	cps := make([]uint32, n)
-	call(fnRowCellsGet, r.cells, cellDataGraphemesBuf, uintptr(unsafe.Pointer(&cps[0])))
-	for _, c := range cps {
-		buf = append(buf, rune(c))
+	c := row.cells[x]
+	if c.tag() <= cellTagGrapheme && c.codepoint() != 0 {
+		return append(buf, c.codepoint())
 	}
 	return buf
 }

@@ -1,6 +1,6 @@
-//go:build darwin || (linux && (amd64 || arm64 || loong64))
+//go:build ghostty_oracle && (darwin || (linux && (amd64 || arm64 || loong64)))
 
-package vt
+package ghostty
 
 import "github.com/ebitengine/purego"
 

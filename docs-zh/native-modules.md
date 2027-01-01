@@ -998,7 +998,7 @@ mygo.Bind(&Text{a}) // a service whose methods call a
 
 ## 自己绑定 C 库
 
-模块生成的代码是调用 Rust、Zig 或 Swift 的最简单方式。如果改为直接通过库自己的 C 函数调用——例如现成的 C 库，或 Zig 包从 C 源码构建的库——可以用包 `ffi` 来绑定：CLI 从源码构建库，把它放进应用，并像发布模块的库那样发布它。[`rust-native` 示例](../examples/rust-native)是一个以此方式调用 Rust crate 的原生 UI 窗口，[终端](plugins/terminal.md)插件绑定 libghostty-vt，一个由 Zig 构建的 C 库。
+模块生成的代码是调用 Rust、Zig 或 Swift 的最简单方式。如果改为直接通过库自己的 C 函数调用——例如现成的 C 库，或 Zig 包从 C 源码构建的库——可以用包 `ffi` 来绑定：CLI 从源码构建库，把它放进应用，并像发布模块的库那样发布它。[`rust-native` 示例](../examples/rust-native)是一个以此方式调用 Rust crate 的原生 UI 窗口。
 
 把库的源码放在绑定它的 Go 包旁边，形式可以是 Rust 的 `cdylib` crate、`build.zig` 会安装动态库的 Zig 包，或者在 macOS 上是一个 Swift 包——其产品与库同名，是动态库，函数由 `@_cdecl` 导出：
 

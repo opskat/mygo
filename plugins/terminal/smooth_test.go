@@ -17,7 +17,6 @@ import (
 // far the content is pulled down past it, in DIPs.
 func scrolled(t *testing.T) (*Terminal, *tester, func() (uint64, float32), float32) {
 	t.Helper()
-	loadLib(t)
 	term, err := New(Options{Conn: newPipe()})
 	if err != nil {
 		t.Fatal(err)
@@ -177,7 +176,6 @@ func TestFastNotchesKeepTheirWay(t *testing.T) {
 // view only, not over what is above and below it: the row above the first,
 // the backgrounds that extend into the padding, and a painter's cursor.
 func TestPulledPaintStaysInside(t *testing.T) {
-	loadLib(t)
 	term, err := New(Options{
 		Conn: newPipe(), PaddingColor: PaddingExtendAlways,
 		CursorPainter: func(p *ui.Painter, c CursorPaint) {
@@ -392,7 +390,6 @@ func TestRowAboveShowsAll(t *testing.T) {
 		}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			loadLib(t)
 			c.opts.Conn = newPipe()
 			term, err := New(c.opts)
 			if err != nil {

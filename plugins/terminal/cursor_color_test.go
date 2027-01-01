@@ -10,7 +10,6 @@ import (
 // cursor-opacity: the terminal keeps colors opaque, and the cursor drew
 // the theme's color at full alpha. A program's color (OSC 12) is its own.
 func TestSeeThroughCursor(t *testing.T) {
-	loadLib(t)
 	th := &Theme{Foreground: style.Hex("#c0c0c0"), Background: style.Hex("#000000"), Cursor: style.Hex("#ff000080")}
 	term, err := New(Options{Conn: newPipe(), Theme: th, NoBlink: true})
 	if err != nil {

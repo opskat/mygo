@@ -10,7 +10,6 @@ import (
 )
 
 func TestShiftClickExtendsSelection(t *testing.T) {
-	loadLib(t)
 	term, err := New(Options{Conn: newPipe(), CopyOnSelect: CopyOnSelectClipboard})
 	if err != nil {
 		t.Fatal(err)
@@ -48,7 +47,6 @@ func TestShiftClickExtendsSelection(t *testing.T) {
 }
 
 func TestShiftClickKeepsSelectionAnchor(t *testing.T) {
-	loadLib(t)
 	for _, mode := range []string{"reverse", "word", "line", "copy off", "output", "mouse tracking"} {
 		t.Run(mode, func(t *testing.T) {
 			term, err := New(Options{Conn: newPipe()})
@@ -119,7 +117,6 @@ func TestShiftClickKeepsSelectionAnchor(t *testing.T) {
 }
 
 func TestShiftClickDragAutoscroll(t *testing.T) {
-	loadLib(t)
 	term, err := New(Options{Conn: newPipe(), CopyOnSelect: CopyOnSelectClipboard})
 	if err != nil {
 		t.Fatal(err)
@@ -164,7 +161,6 @@ func TestShiftClickDragAutoscroll(t *testing.T) {
 // dragging outside the view scrolls at most once per autoscrollPeriod even
 // under frequent pointer moves without starving the tick timer.
 func TestDragAutoscrollBoundsAndThrottle(t *testing.T) {
-	loadLib(t)
 	term, err := New(Options{Conn: newPipe()})
 	if err != nil {
 		t.Fatal(err)

@@ -11,7 +11,6 @@ import (
 )
 
 func TestSelectionSnapshotAndClear(t *testing.T) {
-	loadLib(t)
 	var term *Terminal
 	var updates []SelectionState
 	copies := 0
@@ -91,7 +90,6 @@ func TestSelectionSnapshotAndClear(t *testing.T) {
 }
 
 func TestSelectionProvenanceAndReverseEnd(t *testing.T) {
-	loadLib(t)
 	term, err := New(Options{Conn: newPipe()})
 	if err != nil {
 		t.Fatal(err)
@@ -144,7 +142,6 @@ func TestSelectionProvenanceAndReverseEnd(t *testing.T) {
 }
 
 func TestSelectionEndOffscreenAndClearDuringDrag(t *testing.T) {
-	loadLib(t)
 	term, err := New(Options{Conn: newPipe()})
 	if err != nil {
 		t.Fatal(err)
@@ -215,7 +212,6 @@ func assertSelectionEnd(t *testing.T, rect ui.Rect, x, y float32) {
 }
 
 func TestSelectionWithNoMountedView(t *testing.T) {
-	loadLib(t)
 	term, err := New(Options{Conn: newPipe()})
 	if err != nil {
 		t.Fatal(err)

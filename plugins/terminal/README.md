@@ -1,9 +1,9 @@
 # terminal
 
 A terminal for [MyGo](https://github.com/egoist/mygo) apps of native UI: a
-view that runs the user's shell, or any program, in a pseudo-terminal, with
-[Ghostty](https://ghostty.org)'s terminal emulator, libghostty-vt, loaded
-at run time with no cgo.
+view that runs the user's shell, or any program, in a pseudo-terminal. The
+terminal emulator is Go, behaves as [Ghostty](https://ghostty.org)'s, and
+needs no native library.
 
 ```go
 import (
@@ -70,14 +70,22 @@ See [the documentation](../../docs/plugins/terminal.md), and
 `examples/terminal` for an app.
 
 On Android and iOS, there is no local PTY: pass `Options.Conn` to attach the
-terminal to a remote stream (such as SSH or a remote PTY). `mygo build` and
-`mygo dev` bundle `libghostty-vt` into `jniLibs/<abi>/` on Android and
-`Frameworks/libghostty-vt.framework/` on iOS.
+terminal to a remote stream (such as SSH or a remote PTY).
 
-`go generate` here builds libghostty-vt for every platform with Zig, from
-the commit of Ghostty in `internal/libbuild` with the crash fixes in its
-`patches/` applied, into `build/`, and writes
-`mygo-plugin.json`, which names the files and their SHA-256 for the CLI and
-this package: publish them as the assets of the release that file points
-at. It writes `ghostty_themes.go` too, the themes that Ghostty ships, which
-`go run ./internal/libbuild -themes` writes alone, without Zig.
+`go generate` here writes `ghostty_themes.go`, the themes that Ghostty
+ships.
+
+## Comparing with Ghostty
+
+With the tag `ghostty_oracle`, the tests of `internal/vt` feed the same
+streams to the emulator and to libghostty-vt, which they download once into
+the user's cache, and compare the screens; no app contains that library:
+
+```sh
+go test -tags ghostty_oracle ./plugins/terminal/internal/vt
+ORACLE_SEED=7 ORACLE_CASES=200000 go test -tags ghostty_oracle -run Random ./plugins/terminal/internal/vt
+```
+
+`go run ./internal/libbuild` builds the library with Zig, from the commit of
+Ghostty it names with the crash fixes in its `patches/`, into `build/`, and
+writes `internal/ghostty/manifest.json`, which names the files to publish.

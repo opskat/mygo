@@ -1,3 +1,5 @@
+//go:build ghostty_oracle
+
 // Package library finds libghostty-vt for the terminal plugin: next to
 // the app, in the user's cache, or downloaded there, as mygo-plugin.json
 // names it.

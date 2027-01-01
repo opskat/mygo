@@ -52,7 +52,6 @@ func TestFingerScrolls(t *testing.T) {
 // TestFingerFocuses: a tap gives the terminal the focus, for which a phone
 // shows its keyboard, and scrolling does not.
 func TestFingerFocuses(t *testing.T) {
-	loadLib(t)
 	term, err := New(Options{Conn: newPipe()})
 	if err != nil {
 		t.Fatal(err)
@@ -74,7 +73,6 @@ func TestFingerFocuses(t *testing.T) {
 // TestFingerTellsProgram: a program that takes the mouse hears a tap as a
 // click, and a finger going up or down as the wheel alone.
 func TestFingerTellsProgram(t *testing.T) {
-	loadLib(t)
 	conn := newPipe()
 	term, err := New(Options{Conn: conn})
 	if err != nil {
@@ -108,7 +106,6 @@ func TestFingerTellsProgram(t *testing.T) {
 // TestFingerCopies: a finger held on a word chooses it, and held on what is
 // selected keeps it, for the system's menu to copy.
 func TestFingerCopies(t *testing.T) {
-	loadLib(t)
 	term, err := New(Options{Conn: newPipe()})
 	if err != nil {
 		t.Fatal(err)

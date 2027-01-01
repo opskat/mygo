@@ -136,8 +136,8 @@ framework safely. Read it before changing anything under `internal/`.
 │                       package (@mygo-plugins/<name>) side by side: fetch,
 │                       websocket, sqlite, watch; and Go only: updater, the
 │                       update window, drawn in native UI,
-│                       terminal, a view of native UI running programs with
-│                       libghostty-vt, glass, game, what games need
+│                       terminal, a view of native UI running programs
+│                       as Ghostty does, glass, game, what games need
 │                       beyond what apps do (game/gamepad), loading,
 │                       loading.dev's indicators for native UI, lottie,
 │                       a subset of Lottie JSON played in native UI,
@@ -2230,18 +2230,13 @@ build` like mygo-runtime and released with the same version.
   stop with it.
 
 - **terminal** is a terminal for native UI: a `Terminal` runs a program in
-  a pseudo-terminal and emulates it with libghostty-vt, Ghostty's terminal
-  emulator, and `View` draws it with package ui and takes its input.
-  - *The library* is loaded with purego (`internal/vt`): `dlopen`, or
-    `LoadLibrary`, then a symbol table; functions taking structs or floats
-    by value go through `purego.RegisterFunc`, the rest through `SyscallN`.
-    The Go mirrors of the C structs are checked against the layouts the
-    library describes in JSON (`ghostty_type_json`) as it loads, as are the
-    enum values the package hardcodes, and packed cells (`GhosttyCell`) are
-    read by the bit positions it reports, so that a library of another
-    version fails to load. Its callbacks (writing to the pty, the title,
-    the bell, the clipboard, synchronized output, device attributes, …) are
-    made once and find their terminal by the userdata.
+  a pseudo-terminal and emulates it in Go, as Ghostty does, and `View`
+  draws it with package ui and takes its input.
+  - *The emulator* (`internal/vt`) is Go: a parser, pages of rows with the
+    scrollback in a ring, reflow, and encoders of keys, mice and pastes. Its
+    tests, with the tag `ghostty_oracle`, compare it with libghostty-vt on
+    recorded and random streams (`internal/ghostty` binds the library,
+    for them alone).
   - *Pseudo-terminals* (`internal/pty`) are opened in pure Go: `/dev/ptmx`
     with the ioctls of `grantpt`, `unlockpt` and `ptsname` (`TIOCPTYGNAME`
     on macOS, `TIOCGPTN` on Linux), the program in a session of its own
@@ -2282,13 +2277,13 @@ build` like mygo-runtime and released with the same version.
     Ghostty's themes directory, as Ghostty does.
   - *Input* comes as it happens (`OnKey`, `OnPointer`, `OnScroll` and
     the view's `TextClient`): keys are
-    encoded by libghostty-vt's key encoder, set from the terminal's modes
+    encoded by the emulator's key encoder, set from the terminal's modes
     (legacy, modifyOtherKeys, the Kitty keyboard protocol). A key that
     types text waits for the text, which macOS and Windows send after it,
     to encode both; text that comes alone, as on Linux or from input
     methods, finds its key from US layout. Mouse reports go through the
     mouse encoder while the program asks for them; otherwise a selection
-    gesture of libghostty-vt turns presses and drags into selections, with
+    gesture of the emulator turns presses and drags into selections, with
     the clicks it counts itself. Keys meet the terminal's keybinds before
     the encoder: Ghostty's defaults for the platform with the app's over
     them, as Ghostty layers its config. A paste reads the clipboard on the
@@ -6912,8 +6907,7 @@ make it work, and phones a fourth:
   `mygo-plugin.json` (`natives.go`, the format in `internal/nativelib`),
   with how to build each from its sources (`build`: a Rust crate for
   cargo, a Zig package for zig build) and its published files, one per
-  platform with its URL and SHA-256, as the terminal plugin names
-  libghostty-vt: `go list -deps` of the target finds them. A library with
+  platform with its URL and SHA-256: `go list -deps` of the target finds them. A library with
   `build` in a package outside the module cache and `vendor` (the app's
   own, or a module replaced by a directory) whose sources are there is
   built for the target (`nativebuild.go`), unless its published file for
@@ -7131,7 +7125,7 @@ Native library and shader generation commands are listed in [AGENTS.md](../AGENT
 | generator | `go test ./internal/tsgen` | TS output, json/v2 rules, source lookup; type-checks the output with `tsc` when `bun install` was run |
 | CLI | `go test ./cmd/mygo` | config, Info.plist, icons, universal binaries, template, dev launch/ready/stop (the test binary plays the app), watcher and `go list` inputs, the console's output (replayed as a terminal shows it), resources (platform directories, universal pairs, exclusions, staging, conflicts, dev placement; builds for every OS), frontend embedding (compiles an app with the overlay), `.DS_Store` against a dmgbuild golden file, a real DMG (`hdiutil`); builds and tools are skipped with `-short` |
 | runtime | `bun run test` | the injected runtime, `mygo-runtime` and the plugins' packages (against a fake Go side on the real runtime, `plugins/fake-go.ts`) |
-| plugins | `go test ./plugins/...` | the fetch plugin against `httptest` servers, the WebSocket client against a test server (ordering, fragments, pings, closing handshakes); the terminal's binding of libghostty-vt (layouts, rendering, encoders, selections), its pseudo-terminals, and its view through `Tester` with real shells: typing, keys as programs ask, input methods, mouse reports, selecting and copying, pasting, scrollback, exits (the library is downloaded, or named by `MYGO_GHOSTTY_VT`; `-short` skips them); the automation plugin's protocol (requests, errors, elements as JSON, input events) against a fake app, and its socket (mode, stale and taken paths); `mygo-automation` (`go test ./internal/automationcli ./plugins/automation/cmd/...`): lines, refs and their staleness, diffs, sessions, and its commands against a fake socket; `skills` printing `SKILL.md` as it is; the screen capture plugin's recordings (pixel orders, the frame rate on a clock the test moves, dropping the oldest frame, stopping), its SPA pods for PipeWire, and the bounds of windows on Windows, through the backend's DIPs on displays of different scales, and with `MYGO_SCREENCAPTURE=1` real captures |
+| plugins | `go test ./plugins/...` | the fetch plugin against `httptest` servers, the WebSocket client against a test server (ordering, fragments, pings, closing handshakes); the terminal's emulator (its screens against libghostty-vt's with the tag `ghostty_oracle`, rendering, encoders, selections), its pseudo-terminals, and its view through `Tester` with real shells: typing, keys as programs ask, input methods, mouse reports, selecting and copying, pasting, scrollback, exits (`-short` skips them); the automation plugin's protocol (requests, errors, elements as JSON, input events) against a fake app, and its socket (mode, stale and taken paths); `mygo-automation` (`go test ./internal/automationcli ./plugins/automation/cmd/...`): lines, refs and their staleness, diffs, sessions, and its commands against a fake socket; `skills` printing `SKILL.md` as it is; the screen capture plugin's recordings (pixel orders, the frame rate on a clock the test moves, dropping the oldest frame, stopping), its SPA pods for PipeWire, and the bounds of windows on Windows, through the backend's DIPs on displays of different scales, and with `MYGO_SCREENCAPTURE=1` real captures |
 | native UI | `go test ./ui ./internal/text ./internal/scene ./internal/raster ./internal/svg ./internal/gpu/...` | the GPU renderers against the CPU renderer (Direct3D on Windows, Metal on macOS, Vulkan and OpenGL on Linux); views through `Tester`: input, focus, editing, lists, overlays, frames that fill the glyph atlas; text layout and caret geometry; atlas zones and repacking; the CPU renderer against its formulas; SVG parsing and drawing, with `FuzzParse`; `go test -run '^$' -bench . ./ui` times a frame |
 | GUI | `MYGO_E2E=1 go test ./internal/e2e` | the real backend: an app driven from another process through `plugins/automation`, and with `mygo-automation`'s commands, IPC, channels, protocol, Eval, geometry, capture, menus, window.open, native UI (frames, clicks, input methods replacing typed text, file drops, assistive technology reading and acting; on macOS typing, skipped while an input method is selected, and composing; on Linux, assistive technology reading over AT-SPI and setting a range's value, as GTK lets it act on nothing else); on Windows too (a GitHub Actions `windows-latest` runner has WebView2) |
 

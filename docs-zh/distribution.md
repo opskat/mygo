@@ -168,7 +168,7 @@ export default defineConfig({
 
 ### 包的原生库
 
-用 purego 加载原生库的 Go 包（如[终端插件](plugins/terminal.md)加载 libghostty-vt）会在源码旁的 `mygo-plugin.json` 中声明它的各个构建：每个平台一个文件，写明从哪里下载以及它的 SHA-256：
+用 purego 加载原生库的 Go 包会在源码旁的 `mygo-plugin.json` 中声明它的各个构建：每个平台一个文件，写明从哪里下载以及它的 SHA-256：
 
 ```json
 {

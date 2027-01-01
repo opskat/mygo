@@ -30,17 +30,6 @@ import (
 	_ "github.com/egoist/mygo/locales/zh-Hant"
 )
 
-// loadLib loads libghostty-vt, or skips the test where it cannot.
-func loadLib(t *testing.T) {
-	t.Helper()
-	if testing.Short() && os.Getenv("MYGO_GHOSTTY_VT") == "" {
-		t.Skip("downloads libghostty-vt")
-	}
-	if err := Load(); err != nil {
-		t.Fatal(err)
-	}
-}
-
 // waitFor runs frames until cond holds: what a program writes arrives
 // when it does, on the terminal's reader.
 func waitFor(t *testing.T, tt *tester, what string, cond func() bool) {
@@ -82,7 +71,6 @@ func save(t *testing.T, tt *tester, name string) {
 }
 
 func TestTypeInShell(t *testing.T) {
-	loadLib(t)
 	term := shell(t, Options{})
 	tt := newTester(func() { show(term) }, 480, 240)
 	waitFor(t, tt, "the prompt", func() bool { return strings.Contains(term.Text(), "$") })
@@ -164,7 +152,6 @@ func (p *pipe) Close() error {
 }
 
 func TestPaint(t *testing.T) {
-	loadLib(t)
 	term, err := New(Options{Conn: newPipe()})
 	if err != nil {
 		t.Fatal(err)
@@ -198,7 +185,6 @@ func itoa(i int) string {
 }
 
 func TestScrollback(t *testing.T) {
-	loadLib(t)
 	term, err := New(Options{Conn: newPipe()})
 	if err != nil {
 		t.Fatal(err)
@@ -239,7 +225,6 @@ func TestScrollback(t *testing.T) {
 // strip the pointer is the arrow rather than the I-beam. It drags the
 // scrollback along: by the thumb, or from where the track is pressed.
 func TestScrollbarDrag(t *testing.T) {
-	loadLib(t)
 	term, err := New(Options{Conn: newPipe()})
 	if err != nil {
 		t.Fatal(err)
@@ -339,7 +324,6 @@ func TestScrollbarDrag(t *testing.T) {
 // the pointer away, follows the output, and goes once the desktop hides
 // them again; a screen with no scrollback has none.
 func TestScrollbarFollowsPreference(t *testing.T) {
-	loadLib(t)
 	term, err := New(Options{Conn: newPipe()})
 	if err != nil {
 		t.Fatal(err)
@@ -371,7 +355,6 @@ func TestScrollbarFollowsPreference(t *testing.T) {
 // A match that wraps from a row above the viewport shows on the rows of it
 // that the viewport shows.
 func TestSearchWrappedMatch(t *testing.T) {
-	loadLib(t)
 	term, err := New(Options{Conn: newPipe()})
 	if err != nil {
 		t.Fatal(err)
@@ -404,7 +387,6 @@ func TestSearchWrappedMatch(t *testing.T) {
 // A match ending in a wide character highlights both its cells, even at
 // the right edge or after wrapping to the next row.
 func TestSearchWideCharacter(t *testing.T) {
-	loadLib(t)
 	term, err := New(Options{Conn: newPipe()})
 	if err != nil {
 		t.Fatal(err)
@@ -434,7 +416,6 @@ func TestSearchWideCharacter(t *testing.T) {
 // the newest, highlights those that show, and goes to the older ones,
 // scrolling; OnSearch follows it, and ending it clears the highlights.
 func TestSearch(t *testing.T) {
-	loadLib(t)
 	var got []SearchStatus
 	term, err := New(Options{Conn: newPipe(), OnSearch: func(s SearchStatus) { got = append(got, s) }})
 	if err != nil {
@@ -540,7 +521,6 @@ func TestSearch(t *testing.T) {
 // A snapshot of a terminal no view shows restores what it shows in
 // another, as a server keeping sessions sends it to a window attaching.
 func TestSnapshot(t *testing.T) {
-	loadLib(t)
 	newTerm := func() *Terminal {
 		term, err := New(Options{Conn: newPipe()})
 		if err != nil {
@@ -654,7 +634,6 @@ func cursorShown(t *testing.T, term *Terminal) vt.Cursor {
 // mouse's format as programs set them; and what the program writes next
 // lands alike.
 func TestSnapshotKeepsAll(t *testing.T) {
-	loadLib(t)
 	for _, c := range []struct{ name, out, next string }{
 		{"rows", "", "x"},
 		{"cursor's shape", "\x1b[6 q", "x"},
@@ -697,7 +676,6 @@ func cellCenter(term *Terminal, col, row int) (float32, float32) {
 }
 
 func TestSelectAndCopy(t *testing.T) {
-	loadLib(t)
 	conn := newPipe()
 	term, err := New(Options{Conn: conn})
 	if err != nil {
@@ -745,7 +723,6 @@ func TestSelectAndCopy(t *testing.T) {
 }
 
 func TestPaste(t *testing.T) {
-	loadLib(t)
 	term := shell(t, Options{Command: []string{"/bin/cat"}})
 	tt := newTester(func() { show(term) }, 400, 200)
 	tt.SetClipboard("pasted text")
@@ -759,7 +736,6 @@ func TestPaste(t *testing.T) {
 }
 
 func TestKeys(t *testing.T) {
-	loadLib(t)
 	conn := newPipe()
 	term, err := New(Options{Conn: conn})
 	if err != nil {
@@ -811,7 +787,6 @@ func TestKeys(t *testing.T) {
 }
 
 func TestComposition(t *testing.T) {
-	loadLib(t)
 	conn := newPipe()
 	term, err := New(Options{Conn: conn})
 	if err != nil {
@@ -839,7 +814,6 @@ func TestComposition(t *testing.T) {
 }
 
 func TestMouse(t *testing.T) {
-	loadLib(t)
 	conn := newPipe()
 	term, err := New(Options{Conn: conn})
 	if err != nil {
@@ -873,7 +847,6 @@ func TestMouse(t *testing.T) {
 }
 
 func TestMiddleClickPaste(t *testing.T) {
-	loadLib(t)
 	conn := newPipe()
 	var seen []string
 	takePaste := false
@@ -957,7 +930,6 @@ func TestMiddleClickPaste(t *testing.T) {
 // on, which the terminal turns off as the shell takes it back; the
 // program the terminal runs keeps those it sets.
 func TestKilledJobModes(t *testing.T) {
-	loadLib(t)
 	tracking := func(term *Terminal) bool {
 		term.mu.Lock()
 		defer term.mu.Unlock()
@@ -980,7 +952,6 @@ func TestKilledJobModes(t *testing.T) {
 }
 
 func TestDirChange(t *testing.T) {
-	loadLib(t)
 	var dirs []string
 	var term *Terminal
 	term, err := New(Options{
@@ -1040,7 +1011,6 @@ func TestDirChange(t *testing.T) {
 }
 
 func TestExit(t *testing.T) {
-	loadLib(t)
 	exited := make(chan int, 1)
 	var titles []string
 	var mu sync.Mutex
@@ -1072,7 +1042,6 @@ func TestExit(t *testing.T) {
 // program wrote and no line about its end, which OnExit, Done and
 // ExitCode still tell; nor does a Conn's end write "[Disconnected]".
 func TestNoExitMessage(t *testing.T) {
-	loadLib(t)
 	exited := make(chan int, 1)
 	term := shell(t, Options{
 		Command:       []string{"/bin/sh", "-c", "printf bye; exit 3"},
@@ -1105,7 +1074,6 @@ func TestNoExitMessage(t *testing.T) {
 }
 
 func TestMenus(t *testing.T) {
-	loadLib(t)
 	conn := newPipe()
 	term, err := New(Options{Conn: conn})
 	if err != nil {
@@ -1149,7 +1117,6 @@ func TestMenus(t *testing.T) {
 // A terminal the app gives no label is named to assistive technology in
 // the window's language, and one it labels keeps its label.
 func TestTerminalNamedInTheLanguage(t *testing.T) {
-	loadLib(t)
 	open := func() *Terminal {
 		term, err := New(Options{Conn: newPipe()})
 		if err != nil {
@@ -1181,7 +1148,6 @@ func TestTerminalNamedInTheLanguage(t *testing.T) {
 }
 
 func TestExternalEditMenu(t *testing.T) {
-	loadLib(t)
 	conn := newPipe()
 	term, err := New(Options{Conn: conn})
 	if err != nil {
@@ -1245,7 +1211,6 @@ func TestExternalEditMenu(t *testing.T) {
 }
 
 func TestCopyOnSelect(t *testing.T) {
-	loadLib(t)
 	for _, on := range []CopyOnSelect{CopyOnSelectNone, CopyOnSelectClipboard} {
 		conn := newPipe()
 		term, err := New(Options{Conn: conn, CopyOnSelect: on})
@@ -1279,7 +1244,6 @@ func TestCopyOnSelect(t *testing.T) {
 
 // OnCopy tells of each copy, and what made it.
 func TestOnCopy(t *testing.T) {
-	loadLib(t)
 	type copy struct {
 		text string
 		by   CopySource
@@ -1313,7 +1277,6 @@ func TestOnCopy(t *testing.T) {
 }
 
 func TestSetCopyOnSelect(t *testing.T) {
-	loadLib(t)
 	conn := newPipe()
 	term, err := New(Options{Conn: conn})
 	if err != nil {
@@ -1342,7 +1305,6 @@ func TestSetCopyOnSelect(t *testing.T) {
 }
 
 func TestTerminalContextMenu(t *testing.T) {
-	loadLib(t)
 	conn := newPipe()
 	var builds, splits int
 	term, err := New(Options{Conn: conn, ContextMenu: func(m *ui.Menu) {
@@ -1413,7 +1375,6 @@ func TestTerminalContextMenu(t *testing.T) {
 }
 
 func TestTerminalContextMenuRefresh(t *testing.T) {
-	loadLib(t)
 	conn := newPipe()
 	canSplit := ui.NewSignal(false)
 	splits := 0
@@ -1451,7 +1412,6 @@ func TestTerminalContextMenuRefresh(t *testing.T) {
 }
 
 func TestSetRightClick(t *testing.T) {
-	loadLib(t)
 	conn := newPipe()
 	term, err := New(Options{Conn: conn})
 	if err != nil {
@@ -1493,7 +1453,6 @@ func TestSetRightClick(t *testing.T) {
 // A drawn menu follows the window's language. Rebuilding it must not
 // send another click to the program or run a newly chosen action.
 func TestRightClickMenuRefresh(t *testing.T) {
-	loadLib(t)
 	conn := newPipe()
 	term, err := New(Options{Conn: conn})
 	if err != nil {
@@ -1538,7 +1497,6 @@ func TestRightClickMenuRefresh(t *testing.T) {
 // A program taking the mouse receives the secondary click even when
 // the terminal would paste. Shift gives the click to the terminal.
 func TestRightClickMouseTracking(t *testing.T) {
-	loadLib(t)
 	conn := newPipe()
 	term, err := New(Options{Conn: conn, RightClick: RightClickPaste})
 	if err != nil {
@@ -1565,7 +1523,6 @@ func TestRightClickMouseTracking(t *testing.T) {
 // and -V, Control-Insert and Shift-Insert, and a secondary click that
 // copies or pastes.
 func TestCopyAndPasteKeys(t *testing.T) {
-	loadLib(t)
 	conn := newPipe()
 	term, err := New(Options{Conn: conn, RightClick: RightClickCopyOrPaste, Keybinds: []Keybind{
 		{Mods: ui.Ctrl, Key: ui.KeyC, Action: ActionCopy, Performable: true},
@@ -1634,7 +1591,6 @@ func TestCopyAndPasteKeys(t *testing.T) {
 // TestUnboundKeys: keys bound to ActionNone reach the program, as do
 // Control-C and -V outside Windows, and a secondary click shows the menu.
 func TestUnboundKeys(t *testing.T) {
-	loadLib(t)
 	conn := newPipe()
 	term, err := New(Options{Conn: conn, Keybinds: []Keybind{
 		{Mods: ui.Ctrl, Key: ui.KeyC}, {Mods: ui.Ctrl, Key: ui.KeyV},
@@ -1718,7 +1674,6 @@ func TestKeybinds(t *testing.T) {
 // prompt, scroll the scrollback but for a full-screen program, and show in
 // the context menu.
 func TestKeybindActions(t *testing.T) {
-	loadLib(t)
 	conn := newPipe()
 	term, err := New(Options{Conn: conn, Keybinds: []Keybind{
 		{Mods: ui.Alt, Key: ui.KeyK, Action: ActionClearScreen, Performable: true},
@@ -1791,7 +1746,6 @@ func TestKeybindActions(t *testing.T) {
 // terminal to clear (TestMirrorClearScreen); one it leaves clears as
 // before; and a full-screen program's screen neither asks nor clears.
 func TestOnClear(t *testing.T) {
-	loadLib(t)
 	conn := newPipe()
 	var asked []Clear
 	take := true
@@ -1875,7 +1829,6 @@ func TestOnClear(t *testing.T) {
 // onto, wherever the cursor is in it, and cuts nothing off that arrives in
 // parts around it.
 func TestClearScreenKeepsTheLine(t *testing.T) {
-	loadLib(t)
 	long := "$ " + strings.Repeat("abcdefghij", 5) // three rows of 20
 	kept := []string{long[:20], long[20:40], long[40:]}
 	for _, c := range []struct {
@@ -1947,7 +1900,6 @@ func TestClearScreenKeepsTheLine(t *testing.T) {
 }
 
 func TestAppearance(t *testing.T) {
-	loadLib(t)
 	term, err := New(Options{Conn: newPipe()})
 	if err != nil {
 		t.Fatal(err)
@@ -1978,7 +1930,6 @@ func TestAppearance(t *testing.T) {
 }
 
 func TestThemes(t *testing.T) {
-	loadLib(t)
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	latte, err := GhosttyTheme("Catppuccin Latte")
 	if err != nil {
@@ -2028,7 +1979,6 @@ func TestThemes(t *testing.T) {
 }
 
 func TestFont(t *testing.T) {
-	loadLib(t)
 	for _, f := range [][]byte{gomono.TTF, gomonobold.TTF} {
 		if err := ui.RegisterFont(f, "MyGo Test Mono"); err != nil {
 			t.Fatal(err)
@@ -2112,7 +2062,6 @@ func TestCJKPunctuationKeepsItsPlace(t *testing.T) {
 	if runtime.GOOS != "darwin" {
 		t.Skip("Core Text's kerning")
 	}
-	loadLib(t)
 	type place struct{ off, adv float32 }
 	for _, size := range []float32{12, 13} {
 		seen := map[rune]place{}
@@ -2159,7 +2108,6 @@ func TestWindowsShell(t *testing.T) {
 	if runtime.GOOS != "windows" {
 		t.Skip("cmd.exe")
 	}
-	loadLib(t)
 	term, err := New(Options{Command: []string{"cmd.exe", "/c", "echo hello from cmd"}})
 	if err != nil {
 		t.Fatal(err)
@@ -2178,7 +2126,6 @@ func TestWindowsShell(t *testing.T) {
 }
 
 func TestStartsAtTheViewsSize(t *testing.T) {
-	loadLib(t)
 	term := shell(t, Options{Command: []string{"/bin/sh", "-c", "stty size; sleep 5"}})
 	tt := newTester(func() { View(term).Style(fill) }, 300, 200)
 	cols, rows := term.Size()
@@ -2190,7 +2137,6 @@ func TestStartsAtTheViewsSize(t *testing.T) {
 }
 
 func TestKeyWithoutText(t *testing.T) {
-	loadLib(t)
 	conn := newPipe()
 	term, err := New(Options{Conn: conn})
 	if err != nil {
@@ -2212,7 +2158,6 @@ func TestKeyWithoutText(t *testing.T) {
 // (#1000). The composition is refused, which has macOS give it up rather
 // than compose the next key with it. The key's release goes as any key's.
 func TestOptionAsAltDropsText(t *testing.T) {
-	loadLib(t)
 	defer func(was string) { goos = was }(goos)
 	goos = "darwin"
 	conn := newPipe()
@@ -2275,7 +2220,6 @@ func TestOptionAsAltDropsText(t *testing.T) {
 // sequences of them (#1203). Control, Alt and a key that types nothing
 // still go as the key with both.
 func TestAltGrTypesText(t *testing.T) {
-	loadLib(t)
 	defer func(was string) { goos = was }(goos)
 	goos = "windows"
 	conn := newPipe()
@@ -2330,7 +2274,6 @@ func TestAltGrTypesText(t *testing.T) {
 }
 
 func TestCloseKillsWhatIgnoresHangups(t *testing.T) {
-	loadLib(t)
 	term := shell(t, Options{Command: []string{"/bin/sh", "-c", "trap '' HUP; echo ready; sleep 30"}})
 	tt := newTester(func() { View(term).Style(fill) }, 300, 200)
 	waitFor(t, tt, "the program", func() bool { return strings.Contains(term.Text(), "ready") })
@@ -2343,7 +2286,6 @@ func TestCloseKillsWhatIgnoresHangups(t *testing.T) {
 }
 
 func TestSetLinkClickEnabled(t *testing.T) {
-	loadLib(t)
 	conn := newPipe()
 	var opened []string
 	term, err := New(Options{Conn: conn, DisableLinkClick: true, OpenLink: func(link string) bool {
@@ -2399,7 +2341,6 @@ func TestSetLinkClickEnabled(t *testing.T) {
 // TestCommandClickLinks: Command+click hands URLs and printed paths to
 // Options.OpenLink, and URLs it leaves to the system.
 func TestCommandClickLinks(t *testing.T) {
-	loadLib(t)
 	var opened []string
 	term, err := New(Options{Conn: newPipe(), OpenLink: func(link string) bool {
 		opened = append(opened, link)
@@ -2430,7 +2371,6 @@ func TestCommandClickLinks(t *testing.T) {
 // held (such as OpenLink splitting a pane on Command+click) leaves no stale
 // linkPress or selection drag on the reused view state.
 func TestRemountClearsPointerState(t *testing.T) {
-	loadLib(t)
 	layout := ui.NewSignal(0)
 	var opened []string
 	term, err := New(Options{Conn: newPipe(), OpenLink: func(link string) bool {
@@ -2487,7 +2427,6 @@ func TestRemountClearsPointerState(t *testing.T) {
 // Command+click opens whole from any of them; a row that ends with a newline
 // ends the link.
 func TestCommandClickWrappedLink(t *testing.T) {
-	loadLib(t)
 	var opened []string
 	term, err := New(Options{Conn: newPipe(), OpenLink: func(link string) bool {
 		opened = append(opened, link)
@@ -2542,7 +2481,6 @@ func TestCommandClickWrappedLink(t *testing.T) {
 // Command-hover underlines the same cells that Command-click opens,
 // including bare filenames and paths to ignored output directories.
 func TestCommandHoverFilePath(t *testing.T) {
-	loadLib(t)
 	for _, path := range []string{"notes.md", ".log-outputs/takumi-session-analysis.md"} {
 		t.Run(path, func(t *testing.T) {
 			term, err := New(Options{Conn: newPipe(), OpenLink: func(string) bool { return true }})
@@ -2579,7 +2517,6 @@ func TestCommandHoverFilePath(t *testing.T) {
 // over a link while Command is held, and a click on a link goes before a
 // program that takes the mouse, its release too.
 func TestCommandClickLinkWithoutOpenLink(t *testing.T) {
-	loadLib(t)
 	conn := newPipe()
 	term, err := New(Options{Conn: conn})
 	if err != nil {
@@ -2637,7 +2574,6 @@ func TestCommandClickLinkWithoutOpenLink(t *testing.T) {
 // TestOnPasteTakesAPaste: Options.OnPaste sees a paste and the clipboard's
 // text, and a true result pastes nothing.
 func TestOnPasteTakesAPaste(t *testing.T) {
-	loadLib(t)
 	conn := newPipe()
 	var seen []string
 	take := true
@@ -2688,7 +2624,6 @@ func TestOnPasteTakesAPaste(t *testing.T) {
 // A modifier on its own is no key to the terminal: nothing goes to the shell
 // or to OnKey, and Alt is left to the menu bar.
 func TestModifierKeyAlone(t *testing.T) {
-	loadLib(t)
 	conn := newPipe()
 	var seen []ui.Key
 	term, err := New(Options{Conn: conn, OnKey: func(mods ui.Modifiers, key ui.Key) bool {
@@ -2712,7 +2647,6 @@ func TestModifierKeyAlone(t *testing.T) {
 }
 
 func TestOnKeyTakesAKey(t *testing.T) {
-	loadLib(t)
 	conn := newPipe()
 	var seen []ui.Key
 	var term *Terminal
@@ -2748,7 +2682,6 @@ func TestOnKeyTakesAKey(t *testing.T) {
 // that only types text, and text it takes reaches neither the program nor
 // a release of its key.
 func TestOnTextTakesTextWithoutAKey(t *testing.T) {
-	loadLib(t)
 	conn := newPipe()
 	var seen []string
 	term, err := New(Options{Conn: conn, OnText: func(text string) bool {
@@ -2777,7 +2710,6 @@ func TestOnTextTakesTextWithoutAKey(t *testing.T) {
 // release a program asked for (Kitty keyboard protocol), the release is
 // dropped too, and the next key's release still comes.
 func TestOnTextTakesKeyRelease(t *testing.T) {
-	loadLib(t)
 	conn := newPipe()
 	term, err := New(Options{Conn: conn, OnText: func(text string) bool { return text == "x" }})
 	if err != nil {
@@ -2800,7 +2732,6 @@ func TestOnTextTakesKeyRelease(t *testing.T) {
 // TestSetKeybinds: SetKeybinds changes the bindings in place, keeping
 // the defaults and unbinding keys with ActionNone.
 func TestSetKeybinds(t *testing.T) {
-	loadLib(t)
 	conn := newPipe()
 	term, err := New(Options{Conn: conn})
 	if err != nil {
@@ -2870,7 +2801,6 @@ func TestSetKeybinds(t *testing.T) {
 // TestSyncInput: SyncInput returns only after queued input reached Conn,
 // and does not block after a write error or Close.
 func TestSyncInput(t *testing.T) {
-	loadLib(t)
 	conn := newPipe()
 	term, err := New(Options{Conn: conn})
 	if err != nil {
@@ -2926,7 +2856,6 @@ func (p *failWritePipe) Write([]byte) (int, error) {
 // before the scrollback moves, unless a program takes the wheel: as the
 // mouse, or as the arrows of a full-screen program.
 func TestOnScrollTakesTheWheel(t *testing.T) {
-	loadLib(t)
 	conn := newPipe()
 	var seen []int
 	term, err := New(Options{Conn: conn, OnScroll: func(rows int) bool {
@@ -2991,7 +2920,6 @@ func TestOnScrollTakesTheWheel(t *testing.T) {
 // terminal that did not paste, as another window of the program, answers
 // nothing; without the mode the text is pasted, bracketed.
 func TestPasteImage(t *testing.T) {
-	loadLib(t)
 	image := bytes.Repeat([]byte("\x89PNG\r\n\x1a\nxyz"), 1000)
 	conn := newPipe()
 	var mu sync.Mutex
@@ -3143,7 +3071,6 @@ func TestWheelRows(t *testing.T) {
 // notch of this platform's wheel, and as many again the next notch, with
 // nothing left over.
 func TestWheelNotchScrollsThreeRows(t *testing.T) {
-	loadLib(t)
 	var seen []int
 	term, err := New(Options{Conn: newPipe(), OnScroll: func(rows int) bool {
 		seen = append(seen, rows)
@@ -3168,7 +3095,6 @@ func TestWheelNotchScrollsThreeRows(t *testing.T) {
 // SetScrollMultiplier changes them in a running terminal, as Ghostty's
 // mouse-scroll-multiplier.
 func TestScrollMultiplier(t *testing.T) {
-	loadLib(t)
 	var seen []int
 	term, err := New(Options{Conn: newPipe(), ScrollMultiplier: ScrollMultiplier{Discrete: 1}, OnScroll: func(rows int) bool {
 		seen = append(seen, rows)
@@ -3219,7 +3145,6 @@ func TestScrollMultiplierRows(t *testing.T) {
 // macOS) in notches, rolling up positive, before OnScroll and a program
 // that takes the mouse, and the font size keys.
 func TestOnZoom(t *testing.T) {
-	loadLib(t)
 	conn := newPipe()
 	var zooms []Zoom
 	var scrolls []int
@@ -3297,7 +3222,6 @@ func TestOnZoom(t *testing.T) {
 // A touchpad scroll that began without Command keeps scrolling, even after
 // the fingers leave it and Command comes down while its momentum runs.
 func TestOnZoomIgnoresMomentum(t *testing.T) {
-	loadLib(t)
 	var zooms []Zoom
 	var scrolls []int
 	term, err := New(Options{
@@ -3329,7 +3253,6 @@ func TestOnZoomIgnoresMomentum(t *testing.T) {
 // Horizontal trackpad scrolls over the terminal pass through to handlers around
 // the view, while vertical scrolls and Command+scroll stay with the terminal.
 func TestHorizontalScrollPassesToOuterHandler(t *testing.T) {
-	loadLib(t)
 	var scrolls []int
 	var zooms []Zoom
 	var outer []ui.ScrollEvent
@@ -3386,7 +3309,6 @@ func TestHorizontalScrollPassesToOuterHandler(t *testing.T) {
 // 7. The handlers around the view do not see it, and OnScroll does not
 // either. Without the mouse, the same scroll still passes outward.
 func TestHorizontalWheelReportsToMouseProgram(t *testing.T) {
-	loadLib(t)
 	conn := newPipe()
 	var scrolls []int
 	var outer []ui.ScrollEvent
@@ -3436,7 +3358,6 @@ func TestHorizontalWheelReportsToMouseProgram(t *testing.T) {
 
 // Command at the start of a touchpad scroll zooms through its momentum.
 func TestOnZoomKeepsMomentumOfZoomGesture(t *testing.T) {
-	loadLib(t)
 	var zooms []Zoom
 	term, err := New(Options{
 		Conn:   newPipe(),
@@ -3458,7 +3379,6 @@ func TestOnZoomKeepsMomentumOfZoomGesture(t *testing.T) {
 // TestZoom: without OnZoom the terminal zooms its font a DIP a step, and
 // back to its font's size, which SetFont changes.
 func TestZoom(t *testing.T) {
-	loadLib(t)
 	term, err := New(Options{Conn: newPipe(), Font: Font{Size: 14}})
 	if err != nil {
 		t.Fatal(err)
@@ -3501,7 +3421,6 @@ func TestZoom(t *testing.T) {
 // format, a file list as text/uri-list, and reads a lazy one only when it
 // asks; a paste it does not read is told after a moment, and still read.
 func TestPasteData(t *testing.T) {
-	loadLib(t)
 	notTakenAfter = 50 * time.Millisecond
 	defer func() { notTakenAfter = 5 * time.Second }()
 	conn := newPipe()
@@ -3572,7 +3491,6 @@ func TestPasteData(t *testing.T) {
 // TestNoClipboardWrite: programs write to the clipboard (OSC 52) unless
 // NoClipboardWrite.
 func TestNoClipboardWrite(t *testing.T) {
-	loadLib(t)
 	for _, deny := range []bool{false, true} {
 		term, err := New(Options{Conn: newPipe(), NoClipboardWrite: deny})
 		if err != nil {
@@ -3596,7 +3514,6 @@ func TestNoClipboardWrite(t *testing.T) {
 // answers a program's read of the clipboard (OSC 52) with it, from the
 // view, on the main thread.
 func TestClipboardReadAllow(t *testing.T) {
-	loadLib(t)
 	conn := newPipe()
 	term, err := New(Options{Conn: conn, ClipboardRead: ClipboardAllow})
 	if err != nil {
@@ -3616,7 +3533,6 @@ func TestClipboardReadAllow(t *testing.T) {
 // TestClipboardReadDeny: reads are refused by default and with
 // ClipboardDeny: an empty OSC 52 reply, without reading the clipboard.
 func TestClipboardReadDeny(t *testing.T) {
-	loadLib(t)
 	for _, opts := range []Options{{}, {ClipboardRead: ClipboardDeny}} {
 		conn := newPipe()
 		opts.Conn = conn
@@ -3642,7 +3558,6 @@ func TestClipboardReadDeny(t *testing.T) {
 // Options.OnClipboardRequest sees the read, with what it asks for, and
 // Allow or Deny answers it, in the hook or later, from any goroutine.
 func TestClipboardReadAsk(t *testing.T) {
-	loadLib(t)
 	for _, answer := range []int8{1, 2, 0, 3} {
 		conn := newPipe()
 		var requests []ClipboardRequest
@@ -3696,7 +3611,6 @@ func TestClipboardReadAsk(t *testing.T) {
 // an OSC 52 reply doesn't tell which read it answers: one the app is asked
 // about holds back those after it.
 func TestClipboardReadOrder(t *testing.T) {
-	loadLib(t)
 	conn := newPipe()
 	var requests []ClipboardRequest
 	term, err := New(Options{
@@ -3735,7 +3649,6 @@ func TestClipboardReadOrder(t *testing.T) {
 // with its own prompt, whose default button (Enter) allows and whose
 // Escape denies, keeping the read pending across frames until then.
 func TestClipboardReadPrompt(t *testing.T) {
-	loadLib(t)
 	conn := newPipe()
 	term, err := New(Options{Conn: conn, ClipboardRead: ClipboardAsk})
 	if err != nil {
@@ -3770,7 +3683,6 @@ func TestClipboardReadPrompt(t *testing.T) {
 // follow the same policy: allowed reads are answered with the text, and
 // refused ones with EPERM.
 func TestClipboardReadKitty(t *testing.T) {
-	loadLib(t)
 	read := "\x1b]5522;type=read;" + base64.StdEncoding.EncodeToString([]byte("text/plain")) + "\x1b\\"
 	for _, policy := range []ClipboardAccess{ClipboardAllow, ClipboardDeny} {
 		conn := newPipe()
@@ -3798,7 +3710,6 @@ func TestClipboardReadKitty(t *testing.T) {
 }
 
 func TestPadding(t *testing.T) {
-	loadLib(t)
 	th := LightTheme()
 	red, green, blue := th.Palette[1], th.Palette[2], th.Palette[4]
 	near := func(name string, got, want style.Color) {
@@ -3860,7 +3771,6 @@ func TestPadding(t *testing.T) {
 // the mouse (the I-beam with Shift, which selects then), and the shape a
 // program asks for with OSC 22 until the mouse mode changes again.
 func TestPointerShape(t *testing.T) {
-	loadLib(t)
 	term, err := New(Options{Conn: newPipe()})
 	if err != nil {
 		t.Fatal(err)
@@ -3891,7 +3801,6 @@ func TestPointerShape(t *testing.T) {
 }
 
 func TestOnResize(t *testing.T) {
-	loadLib(t)
 	var sizes [][2]int
 	var term *Terminal
 	onResize := func(cols, rows int) {
@@ -3922,7 +3831,6 @@ func TestOnResize(t *testing.T) {
 
 // A callback still running leaves the terminal free to resize and close.
 func TestOnResizeConcurrent(t *testing.T) {
-	loadLib(t)
 	entered := make(chan struct{})
 	release := make(chan struct{})
 	done := make(chan struct{})
@@ -3952,7 +3860,6 @@ func TestOnResizeConcurrent(t *testing.T) {
 }
 
 func TestOnResizeView(t *testing.T) {
-	loadLib(t)
 	var sizes [][2]int
 	var term *Terminal
 	onResize := func(cols, rows int) {
@@ -4012,7 +3919,6 @@ func (p sizedPipe) Resize(cols, rows int) error {
 // With ResizeByConn, the view asks Conn for its size, once, and the
 // screen takes a size only from Resize, which Conn is not told of.
 func TestResizeByConn(t *testing.T) {
-	loadLib(t)
 	conn := sizedPipe{newPipe(), make(chan [2]int, 16)}
 	var sizes [][2]int
 	term, err := New(Options{Conn: conn, ResizeByConn: true, OnResize: func(cols, rows int) {
@@ -4072,7 +3978,6 @@ func (p pixelPipe) ResizePixels(cols, rows, cellWidth, cellHeight int) error {
 // count pointer reports in pixels (mode 1016) in; the window's terminal
 // tells its Conn that size.
 func TestResizePixels(t *testing.T) {
-	loadLib(t)
 	conn := newPipe()
 	server, err := New(Options{Conn: conn})
 	if err != nil {
@@ -4127,7 +4032,6 @@ func (p themePipe) UseTheme(theme *Theme) error {
 // tells its Conn: Copilot CLI, asking the background, drew its input box
 // dark on a light one.
 func TestUseTheme(t *testing.T) {
-	loadLib(t)
 	conn := newPipe()
 	server, err := New(Options{Conn: conn})
 	if err != nil {
@@ -4172,7 +4076,6 @@ func TestUseTheme(t *testing.T) {
 // top row grew up into the padding, and the row of its input box, which
 // starts with a border on the default background, stuck out past the box.
 func TestPaddingPartialRows(t *testing.T) {
-	loadLib(t)
 	th := LightTheme()
 	term, err := New(Options{Conn: newPipe(), Theme: th, NoBlink: true, Padding: Padding{X: 20, Y: 12}, PaddingColor: PaddingExtend})
 	if err != nil {
@@ -4209,7 +4112,6 @@ func TestPaddingPartialRows(t *testing.T) {
 // tells it the theme, and a terminal a view shows as the window's
 // appearance changes. Claude Code and Copilot CLI ask, to recolor.
 func TestColorSchemeChanges(t *testing.T) {
-	loadLib(t)
 	conn := newPipe()
 	server, err := New(Options{Conn: conn})
 	if err != nil {
@@ -4247,7 +4149,6 @@ func TestColorSchemeChanges(t *testing.T) {
 // A transparent terminal draws a background a program set (OSC 11), as
 // Ghostty shows it, and none again once the program resets it.
 func TestTransparentProgramBackground(t *testing.T) {
-	loadLib(t)
 	term, err := New(Options{Conn: newPipe(), Theme: LightTheme(), Transparent: true})
 	if err != nil {
 		t.Fatal(err)
@@ -4365,7 +4266,6 @@ func TestQuotePaths(t *testing.T) {
 // between spaces, as Ghostty does: bracketed for a program that asks, so
 // that an agent takes them as files it attaches.
 func TestDropFiles(t *testing.T) {
-	loadLib(t)
 	conn := newPipe()
 	term, err := New(Options{Conn: conn})
 	if err != nil {
@@ -4399,7 +4299,6 @@ func TestDropFiles(t *testing.T) {
 // OnDrop sees dropped files first, and a drop it takes pastes nothing, as
 // when an app uploads the files to the remote machine a program runs on.
 func TestOnDrop(t *testing.T) {
-	loadLib(t)
 	conn := newPipe()
 	var got []string
 	take := true
@@ -4432,7 +4331,6 @@ func TestOnDrop(t *testing.T) {
 // The window losing the keyboard mid-selection ends the selection: back,
 // the pointer moving with no button held selects nothing more.
 func TestBlurEndsSelecting(t *testing.T) {
-	loadLib(t)
 	term, err := New(Options{Conn: newPipe()})
 	if err != nil {
 		t.Fatal(err)
@@ -4463,7 +4361,6 @@ func TestBlurEndsSelecting(t *testing.T) {
 // Copy takes it first, Command held; clicked without a selection, Copy is
 // disabled. With a selection, Command+C copies and lets go of it.
 func TestPerformableCommandC(t *testing.T) {
-	loadLib(t)
 	defer func(was string) { goos = was }(goos)
 	goos = "darwin" // Command's keys and the Edit menu as on macOS
 	conn := newPipe()
@@ -4540,7 +4437,6 @@ func TestPerformableCommandC(t *testing.T) {
 // - and 0 before the view on macOS, zooms the terminal when bound and falls
 // through otherwise.
 func TestZoomMenuCommands(t *testing.T) {
-	loadLib(t)
 	var zooms []Zoom
 	term, err := New(Options{
 		Conn:   newPipe(),

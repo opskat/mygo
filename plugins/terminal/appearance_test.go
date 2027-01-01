@@ -9,7 +9,6 @@ import (
 // A server's terminal has no View, but applications must still be able
 // to query the colors configured for it.
 func TestHeadlessThemeQueries(t *testing.T) {
-	loadLib(t)
 	for _, tc := range []struct {
 		name  string
 		theme *Theme
@@ -48,7 +47,6 @@ func TestHeadlessThemeQueries(t *testing.T) {
 }
 
 func TestHeadlessAppearanceChanges(t *testing.T) {
-	loadLib(t)
 	p := newPipe()
 	term, err := New(Options{Conn: p, Theme: LightTheme()})
 	if err != nil {

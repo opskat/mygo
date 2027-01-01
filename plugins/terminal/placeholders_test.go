@@ -31,7 +31,6 @@ func halves(id, w, h int, keys string) string {
 // marks, which the cells after the first may leave out: yazi shows its
 // previews so, and showed tofu (kero#228).
 func TestPlaceholders(t *testing.T) {
-	loadLib(t)
 	term, err := New(Options{Conn: newPipe(), Theme: LightTheme()})
 	if err != nil {
 		t.Fatal(err)
@@ -81,7 +80,6 @@ func TestPlaceholders(t *testing.T) {
 // ids, and the placeholder cells that show them, and drops a placement
 // when the program deletes it: yazi's previews in a server's session.
 func TestMirrorPlaceholders(t *testing.T) {
-	loadLib(t)
 	src, err := New(Options{Conn: newPipe()})
 	if err != nil {
 		t.Fatal(err)
