@@ -500,7 +500,9 @@ var pathSeed = maphash.MakeSeed()
 // the flattened path, the job of drawing its mask, and the rasterizer
 // and pixels that draw it. Apps that paint no path never make one.
 type pathState struct {
-	flat   flatPath
+	flat flatPath
+	// border holds the dashes of the border painted last (outlineDashes).
+	border Path
 	job    pathJob
 	raster vec.Rasterizer
 	pix    []byte

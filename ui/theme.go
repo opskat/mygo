@@ -129,6 +129,10 @@ type Theme struct {
 	// (the default) is Apple's continuous curve on macOS, and
 	// CircularCorners matches CSS's border-radius.
 	CornerCurve CornerCurve
+	// OutlineDashes dashes the borders of rounded boxes (style.Dashed)
+	// along their whole outline, as WebKit does, rather than each side on
+	// its own: borders of one width, around corners of one radius.
+	OutlineDashes bool
 	// Spacing is the unit of room that Space measures in, to size the
 	// paddings and gaps of an app's own elements in step: 4 by default,
 	// 3 compact, 5 roomy; 0 is 4. The built-in widgets' paddings, gaps

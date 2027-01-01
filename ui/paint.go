@@ -218,6 +218,7 @@ func (e *engine) paint() {
 //   - Case B (visible single leaf): paints only target into cur and patches
 //     prev.Ops / prev.Glyphs / prev.Kept in place when op count and invariants
 //     hold.
+//
 //go:noinline
 func (e *engine) tryPatchPaint(pw, ph int, s float32) bool {
 	if e.moved != e.paintMoved || e.treeGen != e.paintTreeGen || e.checkScene || noInkCull {
@@ -1700,7 +1701,18 @@ func (p *Painter) fillRadii(r Rect, radii [4]float32, bg style.Color, bw float32
 func (p *Painter) fillStyled(r Rect, radii [4]float32, bg style.Color, st *cstyle, bc style.Color) {
 	if st.Borders.IsSet() || st.BorderStyle == style.Dashed {
 		op := scene.Op{Kind: scene.OpFill, Rect: p.snap(r), Radii: radii, Continuous: p.e.continuousCorners(), Color: sceneColor(bg)}
-		if w := p.borders(st.borderSides()); scene.HasBorder(w) && bc.A > 0 {
+		w := p.borders(st.borderSides())
+		if p.e.theme.OutlineDashes && st.BorderStyle == style.Dashed && bc.A > 0 {
+			if dashes := p.outlineDashes(op.Rect, radii, w); dashes != nil {
+				if bg.A > 0 {
+					op.Wide = p.wide(bg, style.Color{}, style.Color{})
+					p.add(op)
+				}
+				p.FillPath(dashes, bc)
+				return
+			}
+		}
+		if scene.HasBorder(w) && bc.A > 0 {
 			op.Border, op.BorderColor, op.Dashed = w, sceneColor(bc), st.BorderStyle == style.Dashed
 		} else {
 			bc = style.Color{}
