@@ -147,7 +147,7 @@ func (p *Painter) ShaderEffect(fx *scene.Effect, r Rect, radius float32, in Shad
 		return
 	}
 	enableEffects()
-	p.add(scene.Op{Kind: scene.OpEffect, Rect: p.snap(r), Radii: p.radii(radius), Continuous: continuousCorners,
+	p.add(scene.Op{Kind: scene.OpEffect, Rect: p.snap(r), Radii: p.radii(radius), Continuous: p.e.continuousCorners(),
 		Start: int32(len(p.s.Effects))})
 	p.s.Effects = append(p.s.Effects, in.op(fx))
 }
@@ -196,7 +196,7 @@ func (p *Painter) ShaderInstances(fx *scene.Effect, quads []Rect, data []float32
 		p.s.Words = p.s.Words[:at]
 		return
 	}
-	p.add(scene.Op{Kind: scene.OpEffect, Rect: bounds, Radii: p.radii(radius), Continuous: continuousCorners,
+	p.add(scene.Op{Kind: scene.OpEffect, Rect: bounds, Radii: p.radii(radius), Continuous: p.e.continuousCorners(),
 		Start: int32(len(p.s.Effects))})
 	op := in.op(fx)
 	op.Instances, op.InstanceWords = words, int32(n)

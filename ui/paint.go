@@ -15,8 +15,11 @@ import (
 	"github.com/egoist/mygo/style"
 )
 
-// continuousCorners curves rounded corners as Apple does, on macOS.
-const continuousCorners = runtime.GOOS == "darwin"
+// continuousCorners reports whether rounded corners curve as Apple's do:
+// on macOS, unless the theme asks for circular ones.
+func (e *engine) continuousCorners() bool {
+	return runtime.GOOS == "darwin" && e.theme.CornerCurve == SystemCorners
+}
 
 // atlasesMoved reports whether the glyph atlases every window shares grew
 // or were repacked since the last frame painted: its glyphs refer
@@ -1681,7 +1684,7 @@ func (p *Painter) fill(r Rect, radius float32, bg style.Color, bw float32, bc st
 // fillRadii is fill with the corners' radii, in pixels.
 func (p *Painter) fillRadii(r Rect, radii [4]float32, bg style.Color, bw float32, bc style.Color) {
 	op := p.newOp()
-	op.Kind, op.Rect, op.Radii, op.Continuous, op.Color = scene.OpFill, p.snap(r), radii, continuousCorners, sceneColor(bg)
+	op.Kind, op.Rect, op.Radii, op.Continuous, op.Color = scene.OpFill, p.snap(r), radii, p.e.continuousCorners(), sceneColor(bg)
 	if bw > 0 && bc.A > 0 {
 		b := p.borderWidth(bw)
 		op.Border, op.BorderColor = [4]float32{b, b, b, b}, sceneColor(bc)
@@ -1696,7 +1699,7 @@ func (p *Painter) fillRadii(r Rect, radii [4]float32, bg style.Color, bw float32
 // widths and its BorderStyle.
 func (p *Painter) fillStyled(r Rect, radii [4]float32, bg style.Color, st *cstyle, bc style.Color) {
 	if st.Borders.IsSet() || st.BorderStyle == style.Dashed {
-		op := scene.Op{Kind: scene.OpFill, Rect: p.snap(r), Radii: radii, Continuous: continuousCorners, Color: sceneColor(bg)}
+		op := scene.Op{Kind: scene.OpFill, Rect: p.snap(r), Radii: radii, Continuous: p.e.continuousCorners(), Color: sceneColor(bg)}
 		if w := p.borders(st.borderSides()); scene.HasBorder(w) && bc.A > 0 {
 			op.Border, op.BorderColor, op.Dashed = w, sceneColor(bc), st.BorderStyle == style.Dashed
 		} else {
@@ -1783,7 +1786,7 @@ func gradientBox(p *Painter, xe *nodeExt, box Rect, radii [4]float32, st *cstyle
 			!stripes && !st.Gradient.shows(t) {
 			break
 		}
-		op := scene.Op{Kind: scene.OpFill, Rect: p.snap(box), Radii: pr, Continuous: continuousCorners, Color: sceneColor(bg)}
+		op := scene.Op{Kind: scene.OpFill, Rect: p.snap(box), Radii: pr, Continuous: p.e.continuousCorners(), Color: sceneColor(bg)}
 		var wc style.Color
 		if border && st.BorderGradient == nil {
 			op.Border, op.BorderColor, op.Dashed = p.borders(st.borderSides()), sceneColor(bc), st.BorderStyle == style.Dashed
@@ -1822,7 +1825,7 @@ func (p *Painter) border(box Rect, radii [4]float32, st *cstyle, bc style.Color)
 		p.fillStyled(box, radii, style.Transparent, st, bc)
 		return
 	}
-	op := scene.Op{Kind: scene.OpFill, Rect: p.snap(box), Radii: radii, Continuous: continuousCorners,
+	op := scene.Op{Kind: scene.OpFill, Rect: p.snap(box), Radii: radii, Continuous: p.e.continuousCorners(),
 		Border: p.borders(st.borderSides()), Dashed: st.BorderStyle == style.Dashed}
 	// The gradient paints it, times opaque white; Color, which two
 	// colors' From would be, is the inside's: none.
@@ -1904,7 +1907,7 @@ func (p *Painter) boxShadow(box Rect, radii, pr [4]float32, sh style.BoxShadow) 
 		grownPR = p.pixelRadii(grown)
 	}
 	op := p.newOp()
-	op.Kind, op.Rect, op.Radii, op.Continuous = scene.OpShadow, p.snap(r), grownPR, continuousCorners
+	op.Kind, op.Rect, op.Radii, op.Continuous = scene.OpShadow, p.snap(r), grownPR, p.e.continuousCorners()
 	op.Color, op.Wide, op.Blur = sceneColor(c), p.wide(c, style.Color{}, style.Color{}), max(sh.Blur, 0)*p.scale
 	op.Cast, op.CastRadii = p.snap(box), pr
 	p.added(op)
@@ -1937,7 +1940,7 @@ func (p *Painter) insetShadow(box Rect, radii [4]float32, bw [4]float32, sh styl
 			holeRadii[i] = max(holeRadii[i]-spread, 0)
 		}
 	}
-	p.add(scene.Op{Kind: scene.OpShadow, Inset: true, Rect: hole, Radii: holeRadii, Continuous: continuousCorners, Color: sceneColor(c),
+	p.add(scene.Op{Kind: scene.OpShadow, Inset: true, Rect: hole, Radii: holeRadii, Continuous: p.e.continuousCorners(), Color: sceneColor(c),
 		Wide: p.wide(c, style.Color{}, style.Color{}), Blur: max(sh.Blur, 0) * s, Cast: pad, CastRadii: padRadii})
 }
 
@@ -1967,7 +1970,7 @@ func (p *Painter) pushClip(r Rect, radius float32) {
 
 // pushClipRadii pushes a clip to r with corners of radii in DIPs.
 func (p *Painter) pushClipRadii(r Rect, radii [4]float32) {
-	p.add(scene.Op{Kind: scene.OpPushClip, Rect: p.snap(r), Radii: p.pixelRadii(radii), Continuous: continuousCorners})
+	p.add(scene.Op{Kind: scene.OpPushClip, Rect: p.snap(r), Radii: p.pixelRadii(radii), Continuous: p.e.continuousCorners()})
 }
 
 // popClip pops the last clip pushed. (Not inlined: an Op is large to

@@ -21,6 +21,18 @@ const (
 	WebText
 )
 
+// CornerCurve chooses the curve of rounded corners on macOS.
+type CornerCurve uint8
+
+const (
+	// SystemCorners curves corners as the platform does: with Apple's
+	// continuous curve on macOS, with circular arcs elsewhere.
+	SystemCorners CornerCurve = iota
+	// CircularCorners rounds corners with circular arcs on every
+	// platform, as CSS's border-radius does.
+	CircularCorners
+)
+
 // Theme holds the colors and metrics of a window. Styles name its colors
 // through style.Palette, so that they follow the theme the window shows;
 // Resolve gives a color as the theme shows it. Components can associate
@@ -111,6 +123,10 @@ type Theme struct {
 	// snapped on macOS: SystemText (the default) follows AppKit, and
 	// WebText matches WebKit's antialiased text.
 	TextRendering TextRendering
+	// CornerCurve chooses the curve of rounded corners: SystemCorners
+	// (the default) is Apple's continuous curve on macOS, and
+	// CircularCorners matches CSS's border-radius.
+	CornerCurve CornerCurve
 	// Spacing is the unit of room that Space measures in, to size the
 	// paddings and gaps of an app's own elements in step: 4 by default,
 	// 3 compact, 5 roomy; 0 is 4. The built-in widgets' paddings, gaps
