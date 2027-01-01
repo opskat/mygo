@@ -113,6 +113,7 @@ var ct struct {
 	fontCopyVariationAxes func(font uintptr) uintptr
 	fontCopyVariation     func(font uintptr) uintptr
 	descriptorVariation   func(desc, identifier uintptr, value float64) uintptr
+	fontCopyDescriptor    func(font uintptr) uintptr
 	variationAxisID       uintptr
 	variationAxisMin      uintptr
 	variationAxisMax      uintptr
@@ -272,6 +273,7 @@ func loadCoreText() error {
 	bind(text, &ct.fontCopyVariationAxes, "CTFontCopyVariationAxes")
 	bind(text, &ct.fontCopyVariation, "CTFontCopyVariation")
 	bind(text, &ct.descriptorVariation, "CTFontDescriptorCreateCopyWithVariation")
+	bind(text, &ct.fontCopyDescriptor, "CTFontCopyFontDescriptor")
 	ct.variationAxisID = value(text, "kCTFontVariationAxisIdentifierKey")
 	ct.variationAxisMin = value(text, "kCTFontVariationAxisMinimumValueKey")
 	ct.variationAxisMax = value(text, "kCTFontVariationAxisMaximumValueKey")
@@ -639,7 +641,7 @@ func nsWeight(w int) float64 {
 }
 
 // systemFont returns the system font, or its monospaced kind, owned.
-func (e *coreText) systemFont(size float32, weight int, italic, mono bool) uintptr {
+func (e *coreText) systemFont(size float32, weight int, italic, mono, web bool) uintptr {
 	// An autorelease pool belongs to a thread, which the goroutine must
 	// not leave before popping it, or Objective-C crashes.
 	runtime.LockOSThread()
@@ -651,7 +653,27 @@ func (e *coreText) systemFont(size float32, weight int, italic, mono bool) uintp
 		sel = "monospacedSystemFontOfSize:weight:"
 	}
 	var font uintptr
-	if cls := objc.ID(objc.GetClass("NSFont")); cls != 0 && objc.Send[bool](cls, objc.RegisterName("respondsToSelector:"), objc.RegisterName(sel)) {
+	if web && !mono {
+		// The system font of a Chinese, Japanese or Korean system leaves
+		// punctuation such as · and “ ” to that language's font. WebKit asks
+		// for the font by the language of the page, which is English unless
+		// the page says otherwise.
+		en := cfString("en")
+		font = ct.uiFontForLanguage(ctFontUIFontSystem, float64(size), en)
+		ct.release(en)
+		if font != 0 && weight != 400 {
+			if f := e.weighted(font, size, weight); f != 0 {
+				ct.release(font)
+				font = f
+			}
+			// WebKit sets CSS weights as they are, where the system's faces
+			// have weights of their own: its medium is 510, semibold 590.
+			if f := withWeight(font, weight); f != 0 {
+				ct.release(font)
+				font = f
+			}
+		}
+	} else if cls := objc.ID(objc.GetClass("NSFont")); cls != 0 && objc.Send[bool](cls, objc.RegisterName("respondsToSelector:"), objc.RegisterName(sel)) {
 		if font = uintptr(cls.Send(objc.RegisterName(sel), float64(size), nsWeight(weight))); font != 0 {
 			ct.retain(font)
 		}
@@ -738,7 +760,7 @@ func namedDesc(family string, weight int, italic bool) uintptr {
 
 // ctFont returns the CTFont of a style.
 func (e *coreText) ctFont(style Style) uintptr {
-	key := Style{Family: style.Family, Size: style.FontSize(), Weight: style.weight(), Italic: style.Italic, Features: style.Features}
+	key := Style{Family: style.Family, Size: style.FontSize(), Weight: style.weight(), Italic: style.Italic, Features: style.Features, WebMetrics: style.WebMetrics}
 	if f, ok := e.primary[key]; ok {
 		return f
 	}
@@ -764,9 +786,9 @@ func (e *coreText) ctFont(style Style) uintptr {
 		chosen = i
 		switch generic(family) {
 		case "system-ui", "sans-serif":
-			font = e.systemFont(key.Size, key.Weight, key.Italic, false)
+			font = e.systemFont(key.Size, key.Weight, key.Italic, false, key.WebMetrics)
 		case "monospace":
-			font = e.systemFont(key.Size, key.Weight, key.Italic, true)
+			font = e.systemFont(key.Size, key.Weight, key.Italic, true, key.WebMetrics)
 		case "serif":
 			for _, name := range []string{"Times New Roman", "Times", "Georgia"} {
 				if font = e.named(name, key.Size, key.Weight, key.Italic); font != 0 {
@@ -785,7 +807,7 @@ func (e *coreText) ctFont(style Style) uintptr {
 		}
 	}
 	if font == 0 {
-		font = e.systemFont(key.Size, key.Weight, key.Italic, false)
+		font = e.systemFont(key.Size, key.Weight, key.Italic, false, key.WebMetrics)
 	} else if ct.cascadeList != 0 {
 		// The families after it come before the system's for what it
 		// lacks.
@@ -968,6 +990,28 @@ func withFeatures(font uintptr, fs []feature) uintptr {
 	ct.release(attrs)
 	defer ct.release(desc)
 	return ct.fontWithAttrs(font, 0, 0, desc) // size 0 keeps the font's
+}
+
+// withWeight returns a copy of font with its wght axis at a CSS weight,
+// owned, or 0 for fonts without that axis.
+func withWeight(font uintptr, weight int) uintptr {
+	axes := ct.fontCopyVariationAxes(font)
+	if axes == 0 {
+		return 0
+	}
+	defer ct.release(axes)
+	identifier, w := registeredWeightVariation(axes, weight)
+	if identifier == 0 {
+		return 0
+	}
+	desc := ct.fontCopyDescriptor(font)
+	defer ct.release(desc)
+	variable := ct.descriptorVariation(desc, identifier, w)
+	if variable == 0 {
+		return 0
+	}
+	defer ct.release(variable)
+	return ct.fontWithAttrs(font, 0, 0, variable) // size 0 keeps the font's
 }
 
 // registeredFont returns the font of the face of a registered family that
@@ -1475,6 +1519,28 @@ func (e *coreText) typesetLines(typesetter uintptr, start, n int, width float32,
 					return lines
 				}
 			}
+			// Nor is the room it leaves at the break itself, an eighth of
+			// the size: go past it where what comes next still fits.
+			for count < n-start && len(sl.runs) > 0 && (isCJKSpaced(text[index[start+count-1]]) || isCJKSpaced(text[index[start+count]])) {
+				room := sl.runs[len(sl.runs)-1].font.Size / 8
+				next := ct.suggestLineBreak(typesetter, start, float64(width)+float64(closed+room)+1.0/1024)
+				next = adjustBreak(start, next, n, breaks, wholeWords, keepWords, index)
+				if next <= count {
+					break
+				}
+				fit := count
+				count = next
+				if !shape() {
+					return lines
+				}
+				if float64(visibleLineWidth(sl, text)) > float64(width)+1.0/1024 {
+					count = fit
+					if !shape() {
+						return lines
+					}
+					break
+				}
+			}
 			// When uncompressing CJK punctuation widens a wrapped line past
 			// width, ask Core Text for a narrower break so the line stays
 			// within width.
@@ -1796,9 +1862,14 @@ func closeCJKGaps(runs []shapedRun, text []rune, trackings []float32) float32 {
 				id := uint16(prev.ID)
 				var adv cgSize
 				ct.fontGetAdvances(prev.Font.native, ctFontOrientationDefault, &id, &adv, 1)
+				// The room is in the advance, or before a run of another
+				// font in where the run starts.
 				if room := prev.Advance - float32(adv.w) - tracking; room > 1e-3 {
 					prev.Advance -= room
 					closed += room
+				}
+				if gap := g.X - closed - prev.X - prev.Advance; gap > 1e-3 {
+					closed += gap
 				}
 			}
 			g.X -= closed

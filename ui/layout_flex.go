@@ -266,9 +266,10 @@ func (e *engine) textReady(id nodeID) {
 // fitCutText tightens the border-box width w of an auto-sized single-line
 // text node c cut with an ellipsis to the width of the line it actually draws
 // (ellipsis included), floored by minW. It leaves boxes where nothing drew
-// (l.Width <= 0) or where the text was not truncated untouched.
+// (l.Width <= 0) or where the text was not truncated untouched, and every box
+// under WebText: in CSS text-overflow leaves the box as wide as it was.
 func (e *engine) fitCutText(c nodeID, w, pad, minW float32) float32 {
-	if e.nodes[c].kind != kindText || w <= pad {
+	if e.nodes[c].kind != kindText || w <= pad || e.themeOf(c).TextRendering == WebText {
 		return w
 	}
 	ts := e.textStyleOf(c)

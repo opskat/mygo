@@ -229,3 +229,28 @@ func TestWebMetricsNoRoomBetweenScripts(t *testing.T) {
 		t.Errorf("lines %+v, want the text once on each of two", l.Lines)
 	}
 }
+
+// Widths measured in WebKit at font: <weight> 12px system-ui, on a system in
+// Chinese, whose own system font draws · and “ ” from a Chinese one.
+func TestWebMetricsSystemFont(t *testing.T) {
+	s := newSystem()
+	for _, tc := range []struct {
+		text   string
+		weight int
+		want   float32
+	}{
+		{"·", 400, 3.563},
+		{"行·退", 400, 27.406},
+		{"行 · 退", 600, 34.188},
+		{"“行”", 400, 22.938},
+		{"Hamburgefonts 0123", 400, 118.875},
+		{"Hamburgefonts 0123", 500, 121.766},
+		{"Hamburgefonts 0123", 600, 124.656},
+		{"Hamburgefonts 0123", 700, 127.563},
+	} {
+		style := Style{Family: "system-ui", Size: 12, Weight: tc.weight, WebMetrics: true}
+		if got := s.Layout(Params{Text: tc.text, Style: style}).Width; math.Abs(float64(got-tc.want)) > 0.05 {
+			t.Errorf("%q at %d is %.4f wide, want %.4f", tc.text, tc.weight, got, tc.want)
+		}
+	}
+}
