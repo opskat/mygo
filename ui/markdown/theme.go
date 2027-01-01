@@ -42,9 +42,15 @@ type Theme struct {
 	// Code colors code spans, with CodeBackground behind them; CodeSize is
 	// the size of code blocks in ems: 0.875. InlineCodeSize is that of code
 	// spans, relative to the text around them: 0 for CodeSize.
+	// InlineCodeWeight sets the font weight of inline code spans (0 keeps
+	// the surrounding weight). InlineCodeQuotes wraps inline code spans in
+	// literal backtick characters that participate in line breaking and are
+	// omitted when copying text.
 	Code, CodeBackground Color
 	CodeSize             float32
 	InlineCodeSize       float32
+	InlineCodeWeight     style.Weight
+	InlineCodeQuotes     bool
 	// InlineCodeMargin is the room between the background of a code span
 	// and the text beside it on its line, in ems: 0.125, as CSS's
 	// text-autospace puts between ideographs and Latin letters, and
@@ -64,37 +70,77 @@ type Theme struct {
 	// Headings are the styles of headings of levels 1 to 6.
 	Headings [6]HeadingStyle
 	// ListIndent is how far list items are from their list's edge, their
-	// markers in that room, in ems: 1.6.
-	ListIndent float32
+	// markers in that room, in ems: 1.6. ListMarkerGap adds extra room
+	// between the marker column and item text, in ems (0 for none).
+	// ListBulletSize draws solid disc bullets of that diameter in DIPs at
+	// every list depth (0 uses the default text bullet glyphs).
+	// ListCounter colors ordered list numbers (Muted when zero).
+	// ListTop, ListBottom, NestedListTop and NestedListBottom set top and
+	// bottom margins of top-level and nested lists in ems (0 uses
+	// BlockSpacing / ItemSpacing). TaskListBullet keeps the bullet marker
+	// on task list items and shows a compact browser-style check box beside
+	// the text.
+	ListIndent       float32
+	ListMarkerGap    float32
+	ListBulletSize   float32
+	ListCounter      Color
+	ListTop          float32
+	ListBottom       float32
+	NestedListTop    float32
+	NestedListBottom float32
+	TaskListBullet   bool
 
 	// QuoteBar colors the bar along block quotes, QuoteBarWidth DIPs
-	// wide (3), and QuoteText their text.
+	// wide (3), and QuoteText their text. QuoteItalic and QuoteWeight style
+	// quote text; QuotePadding sets the room between the bar and text in
+	// ems (0 for 0.85); QuoteMarks adds typographic opening and closing
+	// quotes around the first and last paragraphs (omitted when copying);
+	// QuoteTop and QuoteBottom set margins in ems (0 uses BlockSpacing).
 	QuoteBar, QuoteText Color
 	QuoteBarWidth       float32
+	QuoteItalic         bool
+	QuoteWeight         style.Weight
+	QuotePadding        float32
+	QuoteMarks          bool
+	QuoteTop            float32
+	QuoteBottom         float32
 	// Alerts color the bar, icon and title of GitHub's alerts, by kind:
 	// Note, Tip, Important, Warning and Caution, GitHub's colors by
 	// default, in light or dark as the window theme is.
 	Alerts [5]Color
 
-	// Rule colors thematic breaks and the rules of headings.
-	Rule Color
+	// Rule colors thematic breaks and the rules of headings. RuleTop and
+	// RuleBottom set margins around thematic breaks in ems (0 uses
+	// BlockSpacing with default padding).
+	Rule       Color
+	RuleTop    float32
+	RuleBottom float32
 
 	// CodeBlockBackground and CodeBlockBorder color code blocks, with
 	// corners of CodeBlockRadius DIPs (the window theme's Radius plus 2)
-	// and CodeBlockPadding ems of room inside (0.85). CodeColors colors
-	// their code's tokens: DefaultCodeColors when nil.
+	// and CodeBlockPadding ems of room inside (0.85). CodeBlockTop and
+	// CodeBlockBottom set margins in ems (0 uses BlockSpacing). CodeColors
+	// colors their code's tokens: DefaultCodeColors when nil.
 	CodeBlockBackground, CodeBlockBorder Color
 	CodeBlockRadius, CodeBlockPadding    float32
+	CodeBlockTop, CodeBlockBottom        float32
 	CodeColors                           *CodeColors
 
-	// TableBorder colors a table's lines, TableHeader the background of
-	// its header row, and TableStripe that of every other row (none by
+	// TableBorder colors a table's lines, TableHeaderBorder its header
+	// underline (TableBorder when zero), TableHeader the background of its
+	// header row, and TableStripe that of every other row (none by
 	// default). TableCellPadding is the room in cells, in ems: 0.6 across
 	// and 0.4 down. TableMaxColumn is how wide a column grows before its
-	// cells wrap, in ems: 24.
-	TableBorder, TableHeader, TableStripe Color
-	TableCellPadding                      [2]float32
-	TableMaxColumn                        float32
+	// cells wrap, in ems: 24. TableAuto uses ui.AutoTable with horizontal
+	// rules only and edge-flush outer cell padding (matching prose tables);
+	// TableFontSize (in ems), TableLineHeight (ratio), TableTop and
+	// TableBottom (in ems) customize its typography and margins when > 0.
+	TableBorder, TableHeaderBorder, TableHeader, TableStripe Color
+	TableCellPadding                                         [2]float32
+	TableMaxColumn                                           float32
+	TableAuto                                                bool
+	TableFontSize, TableLineHeight                           float32
+	TableTop, TableBottom                                    float32
 	// TableFill has a table span the view's width: a table narrower than
 	// its column grows to fill it, sharing the spare room among its
 	// columns in proportion to their natural widths; a wider table
@@ -120,9 +166,11 @@ type Color = style.Color
 
 // HeadingStyle is how headings of one level look.
 type HeadingStyle struct {
-	// Size is their size in ems, and Weight their weight.
-	Size   float32
-	Weight style.Weight
+	// Size is their size in ems, LineHeight their line-height multiplier
+	// (0 uses Theme.LineHeight), and Weight their weight.
+	Size       float32
+	LineHeight float32
+	Weight     style.Weight
 	// Color colors them: Theme.Text when zero.
 	Color Color
 	// Top and Bottom are the room above and below them in ems, which
@@ -297,6 +345,7 @@ func resolve(th *Theme, def *Theme) Theme {
 		f(&h.Bottom, d.Bottom)
 	}
 	f(&out.ListIndent, def.ListIndent)
+	c(&out.ListCounter, out.Muted)
 	c(&out.QuoteBar, def.QuoteBar)
 	c(&out.QuoteText, out.Muted)
 	f(&out.QuoteBarWidth, def.QuoteBarWidth)
@@ -312,6 +361,7 @@ func resolve(th *Theme, def *Theme) Theme {
 		out.CodeColors = def.CodeColors
 	}
 	c(&out.TableBorder, def.TableBorder)
+	c(&out.TableHeaderBorder, out.TableBorder)
 	c(&out.TableHeader, def.TableHeader)
 	f(&out.TableCellPadding[0], def.TableCellPadding[0])
 	f(&out.TableCellPadding[1], def.TableCellPadding[1])

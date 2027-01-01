@@ -808,14 +808,90 @@ func (st *viewState) shows(j int) bool {
 	return true
 }
 
+// blockMarginTop returns the top margin of block b in DIPs (0 uses default).
+func (st *viewState) blockMarginTop(b *parser.Block, inList bool, tight bool) float32 {
+	th := &st.th
+	def := th.em(th.BlockSpacing)
+	if tight {
+		def = th.em(th.ItemSpacing)
+	}
+	switch b.Kind {
+	case parser.Heading:
+		return th.em(th.Headings[b.Level-1].Top)
+	case parser.Quote:
+		if b.Alert == parser.NoAlert && th.QuoteTop > 0 {
+			return th.em(th.QuoteTop)
+		}
+	case parser.ThematicBreak:
+		if th.RuleTop > 0 {
+			return th.em(th.RuleTop)
+		}
+	case parser.CodeBlock:
+		if th.CodeBlockTop > 0 {
+			return th.em(th.CodeBlockTop)
+		}
+	case parser.List:
+		if inList {
+			if th.NestedListTop > 0 {
+				return th.em(th.NestedListTop)
+			}
+		} else if th.ListTop > 0 {
+			return th.em(th.ListTop)
+		}
+	case parser.Table:
+		if th.TableTop > 0 {
+			return th.em(th.TableTop)
+		}
+	}
+	return def
+}
+
+// blockMarginBottom returns the bottom margin of block b in DIPs.
+func (st *viewState) blockMarginBottom(b *parser.Block, inList bool, tight bool) float32 {
+	th := &st.th
+	def := th.em(th.BlockSpacing)
+	if tight {
+		def = th.em(th.ItemSpacing)
+	}
+	switch b.Kind {
+	case parser.Heading:
+		return th.em(th.Headings[b.Level-1].Bottom)
+	case parser.Quote:
+		if b.Alert == parser.NoAlert && th.QuoteBottom > 0 {
+			return th.em(th.QuoteBottom)
+		}
+	case parser.ThematicBreak:
+		if th.RuleBottom > 0 {
+			return th.em(th.RuleBottom)
+		}
+	case parser.CodeBlock:
+		if th.CodeBlockBottom > 0 {
+			return th.em(th.CodeBlockBottom)
+		}
+	case parser.List:
+		if inList {
+			if th.NestedListBottom > 0 {
+				return th.em(th.NestedListBottom)
+			}
+		} else if th.ListBottom > 0 {
+			return th.em(th.ListBottom)
+		}
+	case parser.Table:
+		if th.TableBottom > 0 {
+			return th.em(th.TableBottom)
+		}
+	}
+	return def
+}
+
 // syncKids makes the rows of the blocks inside block parent follow them;
 // tight tells the items of a tight list.
 func (st *viewState) syncKids(r *blockRow, parent int, tight bool, base spanStyle) {
 	d := st.doc
-	th := &st.th
 	kids := st.kidsOf(r)
 	first, fmHidden := true, false
-	prevHeading := 0
+	inList := d.Block(parent).Kind == parser.Item
+	var prevBlock *parser.Block
 	for j := parent + 1; j < d.Block(parent).Next; j = d.Block(j).Next {
 		if !st.shows(j) {
 			continue
@@ -823,15 +899,15 @@ func (st *viewState) syncKids(r *blockRow, parent int, tight bool, base spanStyl
 		b := d.Block(j)
 		top := float32(0)
 		if !first {
-			top = th.em(th.BlockSpacing)
-			if tight {
-				top = th.em(th.ItemSpacing)
-			}
-			if prevHeading > 0 {
-				top = th.em(th.Headings[prevHeading-1].Bottom)
-			}
-			if b.Kind == parser.Heading {
-				top = max(top, th.em(th.Headings[b.Level-1].Top))
+			prevBottom := st.blockMarginBottom(prevBlock, inList, tight)
+			curTop := st.blockMarginTop(b, inList, tight)
+			// Headings override the following block's default top margin unless the
+			// following block is itself a heading (matches original heading behavior
+			// and CSS typography `h* + * { margin-top: 0 }`).
+			if prevBlock.Kind == parser.Heading && b.Kind != parser.Heading {
+				top = prevBottom
+			} else {
+				top = max(prevBottom, curTop)
 			}
 		}
 		if fmHidden {
@@ -840,10 +916,7 @@ func (st *viewState) syncKids(r *blockRow, parent int, tight bool, base spanStyl
 		row := st.setLook(r, st.rowOf(r, j), blockLook{top, st.alphaOf(j)})
 		st.syncRow(row, j, tight, base)
 		kids.add(row)
-		prevHeading = 0
-		if b.Kind == parser.Heading {
-			prevHeading = b.Level
-		}
+		prevBlock = b
 		first = false
 		if b.Kind == parser.Frontmatter && st.o.frontmatter == nil {
 			// Shown only if Block makes it.
@@ -964,6 +1037,12 @@ func (st *viewState) syncRow(r *blockRow, j int, tight bool, base spanStyle) {
 		s := base
 		if b.Alert == parser.NoAlert {
 			s.color = th.QuoteText
+			if th.QuoteItalic {
+				s.italic = true
+			}
+			if th.QuoteWeight != 0 {
+				s.weight = th.QuoteWeight
+			}
 		}
 		st.syncKids(r, j, false, s)
 	case parser.List:
@@ -1615,6 +1694,9 @@ func (st *viewState) content(c *ui.Context, r *blockRow) {
 	case parser.Heading:
 		h := th.Headings[r.key.level-1]
 		s := style.Of(style.FontSize(th.em(h.Size)), style.FontWeight(h.Weight), style.TextColor(h.Color))
+		if h.LineHeight > 0 {
+			s = style.Of(s, style.FixedLineHeight(th.em(h.Size)*h.LineHeight))
+		}
 		// Assistive technology reads a heading of its level.
 		heading := func() { st.text(r, s).Role(ui.RoleHeading).Level(r.key.level) }
 		if !h.Rule {
@@ -1626,6 +1708,10 @@ func (st *viewState) content(c *ui.Context, r *blockRow) {
 			ui.Box().Style(style.Height(1), style.Background(th.Rule))
 		})
 	case parser.ThematicBreak:
+		if th.RuleTop > 0 || th.RuleBottom > 0 {
+			ui.Box().Style(style.Width(style.Fill), style.Height(1), style.Background(th.Rule))
+			return
+		}
 		ui.Column().Style(style.Padding(th.em(0.25), 0)).Children(func() {
 			ui.Box().Style(style.Height(1), style.Background(th.Rule))
 		})
@@ -1654,9 +1740,13 @@ func (st *viewState) content(c *ui.Context, r *blockRow) {
 			st.alert(c, r)
 			return
 		}
+		pad := th.QuotePadding
+		if pad == 0 {
+			pad = 0.85
+		}
 		ui.Row().Style(style.Align(style.Stretch)).Children(func() {
 			ui.Box().Style(style.Width(th.QuoteBarWidth), style.Background(th.QuoteBar), style.NoShrink(true))
-			ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Padding(0, 0, 0, th.em(0.85)), style.TextColor(th.QuoteText)).Children(func() {
+			ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Padding(0, 0, 0, th.em(pad)), style.TextColor(th.QuoteText)).Children(func() {
 				st.blocks(c, r)
 			})
 		})
@@ -1820,6 +1910,7 @@ func (st *viewState) syncList(r *blockRow, j int, base spanStyle) {
 	}
 	items := st.kidsOf(r)
 	n := b.Number
+	prevEndedWithList := false
 	for k := j + 1; k < b.Next; k = d.Block(k).Next {
 		top := float32(0)
 		if items.n > 0 {
@@ -1827,9 +1918,18 @@ func (st *viewState) syncList(r *blockRow, j int, base spanStyle) {
 			if b.Tight {
 				gap = th.ItemSpacing
 			}
+			if prevEndedWithList && th.NestedListBottom > gap {
+				gap = th.NestedListBottom
+			}
 			top = th.em(gap)
 		}
 		ib := d.Block(k)
+		prevEndedWithList = false
+		for c := k + 1; c < ib.Next; c = d.Block(c).Next {
+			if st.shows(c) {
+				prevEndedWithList = d.Block(c).Kind == parser.List
+			}
+		}
 		item := st.setLook(r, st.rowOf(r, k), blockLook{top, 1})
 		if m := (itemMarker{n, ib.Task}); m != item.marker {
 			if item.fixed {
@@ -1909,7 +2009,20 @@ func (st *viewState) list(c *ui.Context, r *blockRow) {
 			}
 			item.el.Children(func() {
 				st.marker(r, item, ordered, marker, depth)
-				ui.Column().Style(style.Grow(1), style.MinWidth(0)).Children(func() { st.blocks(c, item) })
+				colStyle := style.Of(style.Grow(1), style.MinWidth(0))
+				if gap := st.th.em(st.th.ListMarkerGap); gap > 0 {
+					colStyle = style.Of(colStyle, style.PaddingLeft(gap))
+				}
+				if st.th.TaskListBullet && item.task != nil {
+					ui.Row().Style(colStyle, style.Align(style.Start)).Children(func() {
+						ui.Show(func() bool { return item.task.Get() != parser.NoTask }, func() {
+							st.inlineTaskCheckBox(item)
+						})
+						ui.Column().Style(style.Grow(1), style.MinWidth(0)).Children(func() { st.blocks(c, item) })
+					})
+				} else {
+					ui.Column().Style(colStyle).Children(func() { st.blocks(c, item) })
+				}
 			})
 		})
 	})
@@ -1929,12 +2042,20 @@ func (st *viewState) marker(list, item *blockRow, ordered bool, marker byte, dep
 	}
 	box.Unselectable()
 	bullet := func() {
+		if sz := th.ListBulletSize; sz > 0 {
+			lineH := th.FontSize * th.LineHeight
+			top := max(0, (lineH-sz)/2+0.75)
+			ui.Box().Style(style.Padding(top, 0, 0, 6)).Children(func() {
+				ui.Box().Style(style.Width(sz), style.Height(sz), style.Radius(sz/2), style.Background(th.Muted))
+			})
+			return
+		}
 		bullets := [...]string{"•", "◦", "▪"}
 		ui.Text(bullets[min(depth, 2)]).Style(style.TextColor(th.Muted), style.Width(th.em(th.ListIndent)-th.em(0.5)), style.TextAlign(style.Center))
 	}
 	number := func(n any) {
 		ui.Textf("%d%c", n, marker).Style(style.Dynamic(func() style.Attr {
-			return style.Of(style.TextColor(th.Muted), style.Width(list.width.Get()-th.em(0.4)), style.TextAlign(style.End))
+			return style.Of(style.TextColor(th.ListCounter), style.Width(list.width.Get()-th.em(0.4)), style.TextAlign(style.End))
 		}))
 	}
 	if item.fixed {
@@ -1951,7 +2072,7 @@ func (st *viewState) marker(list, item *blockRow, ordered bool, marker byte, dep
 	box.Children(func() {
 		// A task's check box is made once, as a control keeps the focus
 		// while the source checks and unchecks it.
-		ui.DynamicOn(func() bool { return item.task.Get() != parser.NoTask }, func(task bool) {
+		ui.DynamicOn(func() bool { return !th.TaskListBullet && item.task.Get() != parser.NoTask }, func(task bool) {
 			switch {
 			case task:
 				st.checkBox(item)
@@ -1961,6 +2082,42 @@ func (st *viewState) marker(list, item *blockRow, ordered bool, marker byte, dep
 				bullet()
 			}
 		})
+	})
+}
+
+// inlineTaskCheckBox draws a compact browser-style disabled checkbox beside
+// the task item's text when Theme.TaskListBullet is set.
+func (st *viewState) inlineTaskCheckBox(item *blockRow) {
+	th := &st.th
+	const size = float32(12)
+	lineH := th.FontSize * th.LineHeight
+	checked := func() bool { return item.task.Get() == parser.Checked }
+	ui.Column().Style(style.Padding(max(0, (lineH-size)/2+0.75), 3.8, 0, 0), style.NoShrink(true)).Children(func() {
+		cb := ui.Box().Style(style.Dynamic(func() style.Attr {
+			bg := style.RGB(255, 255, 255)
+			if checked() {
+				bg = style.RGB(248, 248, 248)
+			}
+			bd := style.RGB(191, 191, 191)
+			return style.Of(
+				style.Width(size), style.Height(size),
+				style.Radius(2.5),
+				style.Background(bg),
+				style.BorderWidth(1), style.BorderColor(bd),
+				style.NoShrink(true),
+			)
+		})).Role(ui.RoleCheckBox).Checked(checked).Label(item.label)
+		cb.Draw(func(p *ui.Painter, r ui.Rect) {
+			if item.task.Peek() != parser.Checked {
+				return
+			}
+			var path ui.Path
+			path.MoveTo(r.X+r.W*0.22, r.Y+r.H*0.52)
+			path.LineTo(r.X+r.W*0.42, r.Y+r.H*0.72)
+			path.LineTo(r.X+r.W*0.78, r.Y+r.H*0.28)
+			p.StrokePath(&path, 1.5, style.RGB(60, 60, 60))
+		})
+		ui.Watch(checked, func(bool, bool) { cb.Repaint() })
 	})
 }
 

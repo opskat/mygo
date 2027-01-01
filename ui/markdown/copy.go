@@ -122,14 +122,21 @@ func (st *viewState) copyText(parts []ui.SelectedText) string {
 // without links' icons, which have no source, or their joiners.
 func (st *viewState) writeText(b *strings.Builder, inf elemInfo, p ui.SelectedText) {
 	text := runeSlice(p.Text, p.Start, p.End)
-	if inf.line != -1 || inf.row == nil || len(inf.row.para.objects) == 0 {
+	if inf.line != -1 || inf.row == nil || (len(inf.row.para.objects) == 0 && len(inf.row.para.generated) == 0) {
 		b.WriteString(text)
 		return
 	}
 	objects := inf.row.para.objects
+	generated := inf.row.para.generated
 	src := st.doc.Source()
 	r := p.Start
 	for _, c := range text {
+		if len(generated) > 0 {
+			if _, isGen := slices.BinarySearch(generated, r); isGen {
+				r++
+				continue
+			}
+		}
 		if c == linkIconJoiner {
 			if k, found := slices.BinarySearchFunc(objects, r-1, func(o mathObject, r int) int { return o.rune - r }); found && objects[k].src == objects[k].end {
 				r++

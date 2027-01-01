@@ -24,7 +24,11 @@ type para struct {
 	// objects are its math and links' icons drawn by the app, in order
 	// (Options.InlineMath and LinkIcon).
 	objects []mathObject
-	runes   int
+	// generated holds sorted rune offsets of theme-generated glyphs (such as
+	// inline code backticks or typographic block quote marks) that take part
+	// in layout and line breaking but are omitted when copying text.
+	generated []int
+	runes     int
 	// fading says its spans fade in: they are made anew as they do.
 	fading bool
 	// refs are the inlines of its mentions, references and code, and
@@ -160,13 +164,60 @@ func (sb *spanBuilder) colorLink(dest string) Color {
 func (sb *spanBuilder) build(p *para, base spanStyle) {
 	*p = para{resolvers: sb.resolvers, linkColor: sb.linkColor != nil, lines: sb.lines}
 	sb.p = p
+	p.generated = p.generated[:0]
 	sb.in = sb.d.Inlines(sb.block)
 	sb.html = sb.html[:0]
 	sb.style = base
 	sb.cur, sb.curLink = nil, 0
 	sb.codeEnd = 0
 	sb.codeBox = 0
+	openQuote, closeQuote := sb.quoteMarks()
+	if openQuote {
+		b := sb.d.Block(sb.block)
+		sb.addGenerated("“", b.Start, base)
+	}
 	sb.inlines(0, len(sb.in), base)
+	if closeQuote {
+		b := sb.d.Block(sb.block)
+		sb.addGenerated("”", b.End, base)
+	}
+}
+
+func (sb *spanBuilder) quoteMarks() (open, close bool) {
+	if !sb.th.QuoteMarks {
+		return false, false
+	}
+	b := sb.d.Block(sb.block)
+	if b.Kind != parser.Paragraph || b.Parent <= 0 {
+		return false, false
+	}
+	p := sb.d.Block(b.Parent)
+	if p.Kind != parser.Quote || p.Alert != parser.NoAlert {
+		return false, false
+	}
+	firstPara, lastPara := -1, -1
+	for k := b.Parent + 1; k < p.Next; k = sb.d.Block(k).Next {
+		if sb.d.Block(k).Kind == parser.Paragraph {
+			if firstPara < 0 {
+				firstPara = k
+			}
+			lastPara = k
+		}
+	}
+	return sb.block == firstPara, sb.block == lastPara
+}
+
+// addGenerated appends theme-generated text that participates in layout and
+// line breaking but is omitted when copying plain text.
+func (sb *spanBuilder) addGenerated(text string, at int, s spanStyle) {
+	if text == "" {
+		return
+	}
+	start := sb.p.runes
+	sb.add(text, at, at, false, s)
+	for r := start; r < sb.p.runes; r++ {
+		sb.p.generated = append(sb.p.generated, r)
+	}
 }
 
 // add adds text, which comes from the source's [src, end) (exact when it
@@ -275,6 +326,9 @@ func (sb *spanBuilder) addSpan(text string, src, end int, exact bool, s spanStyl
 		bg = th.CodeBackground
 		// A rounded ground that hugs the code's glyphs.
 		radius = max(3, size/4)
+		if th.InlineCodeWeight > weight {
+			weight = th.InlineCodeWeight
+		}
 		if !s.inLink {
 			color = th.Code
 		}
@@ -538,8 +592,17 @@ func (sb *spanBuilder) inlines(from, to int, s spanStyle) {
 				sb.p.refs = append(sb.p.refs, k)
 				sb.p.resolved = append(sb.p.resolved, dest)
 			}
-			if dest == "" || s.inLink {
+			emitCode := func() {
+				if sb.th.InlineCodeQuotes {
+					sb.addGenerated("`", a, cs)
+				}
 				sb.add(n.Text, a, min(a+len(n.Text), z), z-a == len(n.Text), cs)
+				if sb.th.InlineCodeQuotes {
+					sb.addGenerated("`", z, cs)
+				}
+			}
+			if dest == "" || s.inLink {
+				emitCode()
 				continue
 			}
 			// A link of its own that keeps the code's look.
@@ -547,7 +610,7 @@ func (sb *spanBuilder) inlines(from, to int, s spanStyle) {
 			if c := sb.colorLink(dest); c.IsSet() {
 				cs.color = c
 			}
-			sb.inLink(n, dest, func() { sb.add(n.Text, a, min(a+len(n.Text), z), z-a == len(n.Text), cs) })
+			sb.inLink(n, dest, emitCode)
 		case parser.Emphasis:
 			cs := s
 			cs.italic = true

@@ -239,6 +239,10 @@ func (r columnRule) PaintMaterial(p *ui.Painter, b ui.Rect, _ [4]float32) {
 // sideways when wider than the view.
 func (st *viewState) table(r *blockRow) {
 	th := &st.th
+	if th.TableAuto {
+		st.autoTable(r)
+		return
+	}
 	ts := r.tab
 	padX, padY := th.em(th.TableCellPadding[0]), th.em(th.TableCellPadding[1])
 	border := th.TableBorder
@@ -330,6 +334,83 @@ func (st *viewState) table(r *blockRow) {
 							s := style.TextAlign(align)
 							if header {
 								s = style.Of(s, style.FontWeight(th.StrongWeight))
+							}
+							st.text(cell, s)
+						})
+					})
+				})
+			})
+		})
+	})
+}
+
+// autoTable renders a prose-style borderless table using ui.AutoTable so
+// columns follow HTML automatic table layout and cells render full inlines.
+func (st *viewState) autoTable(r *blockRow) {
+	th := &st.th
+	padX, padY := th.em(th.TableCellPadding[0]), th.em(th.TableCellPadding[1])
+	fontSize := th.FontSize
+	if th.TableFontSize > 0 {
+		fontSize = th.em(th.TableFontSize)
+	}
+	lineH := th.LineHeight
+	if th.TableLineHeight > 0 {
+		lineH = th.TableLineHeight
+	}
+	ui.Box().Style(style.Width(style.Fill), style.Overflow(style.ScrollX)).Children(func() {
+		ui.AutoTable().Role(ui.RoleTable).Style(style.Width(style.Fill), style.MinWidth(style.Fill)).Children(func() {
+			ui.For(kidsSignal(r), rowKey, func(row *blockRow) {
+				header := row.key.header
+				rowKids := kidsSignal(row)
+				tr := ui.AutoTableRow().Role(ui.RoleRow).Style(style.Dynamic(func() style.Attr {
+					all := kidsSignal(r).Get()
+					isLast := len(all) > 0 && all[len(all)-1] == row
+					s := style.Of(style.Width(style.Fill), style.Align(style.Start))
+					if header {
+						s = style.Of(s, style.BorderWidth(0, 0, 1, 0), style.BorderColor(th.TableHeaderBorder))
+					} else if !isLast {
+						s = style.Of(s, style.BorderWidth(0, 0, 1, 0), style.BorderColor(th.TableBorder))
+					}
+					return s
+				}))
+				tr.Children(func() {
+					ui.For(rowKids, rowKey, func(cell *blockRow) {
+						role := ui.RoleCell
+						if header {
+							role = ui.RoleColumnHeader
+						}
+						box := ui.Column().Role(role).Style(style.Dynamic(func() style.Attr {
+							cells := rowKids.Get()
+							k := cell.number.Get()
+							pL, pR := padX, padX
+							if k == 0 {
+								pL = 0
+							}
+							if k == len(cells)-1 {
+								pR = 0
+							}
+							pT, pB := padY, padY
+							if header {
+								pT = 0
+							}
+							return style.Padding(pT, pR, pB, pL)
+						}))
+						box.Label(cell.plain)
+						box.Children(func() {
+							align := style.Start
+							switch cell.key.align {
+							case parser.AlignCenter:
+								align = style.Center
+							case parser.AlignRight:
+								align = style.End
+							}
+							s := style.Of(
+								style.TextAlign(align),
+								style.FontSize(fontSize),
+								style.LineHeight(lineH),
+							)
+							if header {
+								s = style.Of(s, style.FontWeight(th.StrongWeight), style.TextColor(th.Strong))
 							}
 							st.text(cell, s)
 						})
