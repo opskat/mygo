@@ -1028,13 +1028,15 @@ func (ed *textEdit) blink() {
 }
 
 // clean returns s as the input takes it: one line in a TextInput, and
-// newlines as \n in a TextArea.
+// newlines as \n in a TextArea. A TextInput drops the newlines s ends
+// in, as browsers do, so that a line copied with its end leaves no space
+// after it.
 func (ed *textEdit) clean(s string) string {
 	if strings.ContainsRune(s, '\r') {
 		s = strings.ReplaceAll(strings.ReplaceAll(s, "\r\n", "\n"), "\r", "\n")
 	}
 	if !ed.multi && strings.ContainsRune(s, '\n') {
-		s = strings.ReplaceAll(s, "\n", " ")
+		s = strings.ReplaceAll(strings.TrimRight(s, "\n"), "\n", " ")
 	}
 	return s
 }

@@ -123,6 +123,16 @@ func TestTextInputPasteIsOneLine(t *testing.T) {
 	if v.Peek() != "a b c" {
 		t.Errorf("pasted %q", v.Peek())
 	}
+	// A line copied with its end: no space after it, as in browsers.
+	for _, end := range []string{"\n", "\r\n", "\n\n"} {
+		v.Set("")
+		tt.Frame()
+		tt.SetClipboard("order-1001" + end)
+		tt.Key(Cmd, KeyV)
+		if v.Peek() != "order-1001" {
+			t.Errorf("pasted a line ending in %q as %q", end, v.Peek())
+		}
+	}
 }
 
 func TestTextInputComposition(t *testing.T) {
