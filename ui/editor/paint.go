@@ -349,7 +349,9 @@ func (ed *editor) prepare(f *frame) {
 			}
 		}
 	}
-	if p.empty() && len(ed.sels) == 1 {
+	// The brackets around the caret show while the editor has the focus, as
+	// its caret does.
+	if p.empty() && len(ed.sels) == 1 && ed.focused {
 		if o, c, ok := ed.enclosingBrackets(p.head); ok {
 			f.brackets, f.bracketsOK = [2]Range{o, c}, true
 		}
