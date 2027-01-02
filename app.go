@@ -52,6 +52,7 @@ type Application struct {
 	mu        sync.Mutex
 	name      string
 	version   string
+	scope     string // of the single instance lock
 	policy    ActivationPolicy
 	dmabuf    DMABUFRenderer
 	running   bool
@@ -447,6 +448,16 @@ func (a *Application) Name() string {
 func (a *Application) SetName(name string) {
 	a.mu.Lock()
 	a.name = name
+	a.mu.Unlock()
+}
+
+// SetInstanceScope makes the single instance lock one of scope, such as the
+// path of a data folder: instances with the same scope share one lock, and
+// those of other scopes run beside them, as a portable copy beside the
+// installed app. Call it before RequestSingleInstanceLock.
+func (a *Application) SetInstanceScope(scope string) {
+	a.mu.Lock()
+	a.scope = scope
 	a.mu.Unlock()
 }
 

@@ -36,6 +36,7 @@ func singleInstanceTestHelper(helper *fake.Backend) {
 		singleInstanceWait = wait.Guard
 		singleInstanceWaiting = func() { fmt.Println("waiting") }
 	}
+	App.SetInstanceScope(os.Getenv("MYGO_TEST_INSTANCE_SCOPE"))
 	if !App.RequestSingleInstanceLock() {
 		fmt.Println("forwarded")
 		if helper.ForegroundAllowed > 0 {
@@ -180,6 +181,22 @@ func lockHeld(t *testing.T, path string) bool {
 		f.Close()
 	}
 	return f == nil
+}
+
+// TestSingleInstanceScope checks that a scope has a lock of its own, which
+// its instances share.
+func TestSingleInstanceScope(t *testing.T) {
+	name := fmt.Sprintf("MyGoScope%d", os.Getpid())
+	for _, scope := range []string{"", "/data/a", "/data/b"} {
+		App.SetInstanceScope(scope)
+		testInstancePaths(t, name)
+		App.SetInstanceScope("")
+	}
+	first := startInstance(t, name, "hold", "MYGO_TEST_INSTANCE_SCOPE=/data/a")
+	first.expect(t, "locked")
+	startInstance(t, name, "hold", "MYGO_TEST_INSTANCE_SCOPE=/data/b").expect(t, "locked")
+	startInstance(t, name, "hold").expect(t, "locked")
+	startInstance(t, name, "", "MYGO_TEST_INSTANCE_SCOPE=/data/a").expect(t, "forwarded")
 }
 
 // TestSingleInstanceLockRace checks that of the launches taking the lock

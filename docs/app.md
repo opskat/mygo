@@ -151,6 +151,11 @@ waits for it to exit, however long that takes, and then runs. The system
 releases the lock when the process ends, also when it crashes or is killed,
 and the processes the app started don't keep it.
 
+An app that can run from several data folders, such as a portable copy beside
+the installed one, gives each its own lock with
+`mygo.App.SetInstanceScope(dataDir)` before asking for it: instances of the
+same folder share one, others run side by side.
+
 The lock and the socket that carries command lines live in a folder only
 the user can reach. If there is none (another user made it first, say),
 `RequestSingleInstanceLock` logs why and returns true: the app runs without

@@ -76,7 +76,7 @@ type secondInstanceMessage struct {
 //	}
 //
 // The lock is identified by the application name and, in a packaged app,
-// its identifier. It is held until the process exits, so that the work an
+// its identifier, and by the scope set with SetInstanceScope. It is held until the process exits, so that the work an
 // app does after Run returns never overlaps with a new instance: from quit
 // on, the instance takes no more command lines, and a launch meanwhile
 // (Relaunch's, an update's, or the user's) waits for it to exit and runs
@@ -338,9 +338,16 @@ func stopSecondInstances() {
 // singleInstanceKey identifies the lock of the app named name. The
 // identifier keeps the development app of mygo dev ("<identifier>.dev")
 // apart from the installed app when both call SetName with the same name.
+// A scope (SetInstanceScope) has a lock of its own.
 func singleInstanceKey(name string) string {
 	if info, ok := packageInfo(); ok && info.Identifier != "" {
-		return info.Identifier + "\n" + name
+		name = info.Identifier + "\n" + name
+	}
+	App.mu.Lock()
+	scope := App.scope
+	App.mu.Unlock()
+	if scope != "" {
+		name += "\n" + scope
 	}
 	return name
 }
