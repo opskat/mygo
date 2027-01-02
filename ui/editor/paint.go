@@ -1,6 +1,7 @@
 package editor
 
 import (
+	"cmp"
 	"math"
 	"slices"
 	"sort"
@@ -84,7 +85,7 @@ func (ed *editor) textWidth() float32 {
 	if ed.o.wrapColumn > 0 {
 		w = min(w, float32(ed.o.wrapColumn)*v.charWidth)
 	}
-	return float32(math.Floor(float64(max(w, v.charWidth*8))))
+	return float32(math.Floor(float64(max(w, v.charWidth*float32(cmp.Or(ed.o.minWrapColumns, 8))))))
 }
 
 func spansSorted(spans []lineSpan) bool {

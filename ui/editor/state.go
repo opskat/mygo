@@ -78,6 +78,10 @@ type State struct {
 	// GutterDecorations, when positive, sets the width right of the line
 	// numbers for folded markers and diff signs.
 	GutterDecorations float32
+	// MinWrapColumns is the least number of columns SoftWrap leaves to the
+	// text however narrow the editor is. Zero is the default of 8; 1 wraps
+	// at the width there is, as Monaco does.
+	MinWrapColumns int
 	// ReadOnly makes the text selectable and copyable, not editable.
 	ReadOnly bool
 	// Whitespace says where spaces and tabs show as dots and arrows:
@@ -448,6 +452,7 @@ func (st *State) options() options {
 		noCaretFind: st.NoCaretFind, highlightWordAtCaret: st.HighlightWordAtCaret,
 		gutterNumbers: st.GutterNumbersWidth, gutterLeading: st.GutterLeading,
 		gutterOldNumbers: st.GutterOldNumbersWidth, gutterDecorations: st.GutterDecorations,
+		minWrapColumns: st.MinWrapColumns,
 	}
 }
 

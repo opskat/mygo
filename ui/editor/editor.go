@@ -122,6 +122,7 @@ type options struct {
 	// gutterDecorations are State's fixed gutter widths; gutterNumbers
 	// zero keeps the default layout.
 	gutterOldNumbers, gutterLeading, gutterNumbers, gutterDecorations float32
+	minWrapColumns                                                    int // State's; 0 is 8
 }
 
 // sharedScroll is the vertical scroll several editors share: the sides of
